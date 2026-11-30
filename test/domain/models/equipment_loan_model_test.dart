@@ -85,6 +85,47 @@ void main() {
     expect(summaryKeys.length, 2);
   });
 
+  test('TicketModel.safeFromJson parses requester return report fields without leaking keys', () {
+    final ticket = TicketModel.safeFromJson({
+      'id': '160-864-9',
+      'title': 'Peminjaman Alat',
+      'category': 'Peminjaman Alat',
+      'status': 'solve',
+      'createdAt': '2026-11-25T08:00:00Z',
+      'requesterName': 'Budi Peminjam',
+      'description': jsonEncode({
+        'Pilih Alat': 'Infokus',
+      }),
+      'wajib_kembali': true,
+      'diserahkan_at': '25 Nov 2026, 09:00',
+      'pengembalian_diajukan_at': '25 Nov 2026, 15:30',
+      'catatan_pengajuan_kembali': 'Sudah diletakkan di meja GA',
+      'can_lapor_kembali': true,
+      'status_peminjaman': 'Menunggu Konfirmasi Kembali',
+      'lampiran_pengajuan_kembali': [
+        {
+          'id': 9,
+          'fileName': 'foto_lapor_kembali.jpg',
+          'mimeType': 'image/jpeg',
+          'fileSize': 12345,
+          'path': 'storage/ticket-attachments/1/lapor.jpg',
+          'url': 'http://localhost/storage/ticket-attachments/1/lapor.jpg',
+        },
+      ],
+    });
+
+    expect(ticket.isPengembalianDiajukan, isTrue);
+    expect(ticket.pengembalianDiajukanAtFormatted, '25 Nov 2026, 15:30');
+    expect(ticket.catatanPengajuanKembali, 'Sudah diletakkan di meja GA');
+    expect(ticket.canLaporKembali, isTrue);
+    expect(ticket.statusPeminjaman, 'Menunggu Konfirmasi Kembali');
+    expect(ticket.lampiranPengajuanKembali.length, 1);
+    expect(ticket.lampiranPengajuanKembali.first['fileName'], 'foto_lapor_kembali.jpg');
+
+    final summaryKeys = ticket.summaryItems.map((e) => e.key.toLowerCase()).toList();
+    expect(summaryKeys, ['pilih alat']);
+  });
+
   test('normalizeKondisiKey and formatKondisiLabel normalize canonical and legacy labels', () {
     expect(TicketModel.normalizeKondisiKey('baik'), 'baik');
     expect(TicketModel.normalizeKondisiKey('Baik'), 'baik');

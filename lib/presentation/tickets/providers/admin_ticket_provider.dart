@@ -12,8 +12,10 @@ class AdminTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
   List<String>? _currentStatuses;
   String? _searchQuery;
   String _currentTab = 'masuk'; // 'masuk', 'saya_ajukan', atau 'peminjaman_alat'
-  bool _canViewEquipmentLoans = false;
+  bool _canViewEquipmentLoans = true;
+  bool _isEquipmentLoanManager = false;
   int _peminjamanAlatCount = 0;
+  int _myPendingReturnCount = 0;
   String _loanStage = 'aktif';
   Map<String, int> _loanStageCounts = const {};
 
@@ -25,7 +27,9 @@ class AdminTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
   bool get isLoadingMore => _isLoadingMore;
   String get currentTab => _currentTab;
   bool get canViewEquipmentLoans => _canViewEquipmentLoans;
+  bool get isEquipmentLoanManager => _isEquipmentLoanManager;
   int get peminjamanAlatCount => _peminjamanAlatCount;
+  int get myPendingReturnCount => _myPendingReturnCount;
   String get loanStage => _loanStage;
   Map<String, int> get loanStageCounts => _loanStageCounts;
 
@@ -122,9 +126,16 @@ class AdminTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
       if (meta.containsKey('can_view_equipment_loans')) {
         _canViewEquipmentLoans = meta['can_view_equipment_loans'] == true;
       }
+      if (meta.containsKey('is_equipment_loan_manager')) {
+        _isEquipmentLoanManager = meta['is_equipment_loan_manager'] == true;
+      }
       if (meta.containsKey('peminjaman_alat_count')) {
         _peminjamanAlatCount =
             int.tryParse(meta['peminjaman_alat_count'].toString()) ?? 0;
+      }
+      if (meta.containsKey('my_pending_return_count')) {
+        _myPendingReturnCount =
+            int.tryParse(meta['my_pending_return_count'].toString()) ?? 0;
       }
       if (meta['current_tab'] is String &&
           (meta['current_tab'] as String).isNotEmpty) {

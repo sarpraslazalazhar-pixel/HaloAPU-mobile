@@ -571,4 +571,99 @@ void main() {
     expect(unknownTypeModel.type, equals(NotificationType.ticket));
     expect(unknownTypeModel.isRead, isTrue);
   });
+
+  test('checkForUpdate attaches Bearer token only on /app-version and parses targetAudience', () async {
+    RequestOptions? lastCheckOptions;
+
+    final dio = Dio(BaseOptions(baseUrl: 'https://dev.haloapu.id/api'))
+      ..httpClientAdapter = _QueueAdapter((options) async {
+        lastCheckOptions = options;
+        return ResponseBody.fromString(
+          jsonEncode({
+            'data': {
+              'id': 9,
+              'platform': 'android',
+              'channel': 'production',
+              'target_audience': 'admins',
+              'version_name': '1.2.0',
+              'build_number': 21,
+              'download_url': 'https://github.com/org/repo/releases/download/v1.2.0/app.apk',
+            },
+          }),
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      });
+
+    final authedService = AppUpdateService(
+      dio: dio,
+      packageInfoProvider: () async => _mockPackageInfo(buildNumber: 12),
+      tempDirProvider: () async => tempDir,
+      platformOverride: 'android',
+      channelOverride: 'production',
+      authTokenProvider: () async => '  test-sanctum-token-123  ',
+    );
+
+    final authedResult = await authedService.checkForUpdate();
+    expect(lastCheckOptions?.headers['Authorization'], equals('Bearer test-sanctum-token-123'));
+    expect(authedResult?.hasUpdate, isTrue);
+    expect(authedResult?.release?.targetAudience, equals('admins'));
+
+    // Null or blank token must omit Authorization header
+    for (final blankToken in [null, '   ']) {
+      lastCheckOptions = null;
+      final guestService = AppUpdateService(
+        dio: dio,
+        packageInfoProvider: () async => _mockPackageInfo(buildNumber: 12),
+        tempDirProvider: () async => tempDir,
+        platformOverride: 'android',
+        channelOverride: 'production',
+        authTokenProvider: () async => blankToken,
+      );
+
+      await guestService.checkForUpdate();
+      expect(lastCheckOptions?.headers.containsKey('Authorization'), isFalse);
+    }
+  });
+
+  test('downloadAndVerifyApk never sends Authorization header to APK download host', () async {
+    final apkBytes = utf8.encode('SAFE-APK-NO-AUTH-HEADER');
+    final apkSha = sha256.convert(apkBytes).toString();
+    RequestOptions? downloadRequestOptions;
+
+    final dio = Dio(BaseOptions(baseUrl: 'https://dev.haloapu.id/api'))
+      ..httpClientAdapter = _QueueAdapter((options) async {
+        downloadRequestOptions = options;
+        return ResponseBody.fromBytes(
+          apkBytes,
+          200,
+          headers: {Headers.contentLengthHeader: [apkBytes.length.toString()]},
+        );
+      });
+
+    final service = AppUpdateService(
+      dio: dio,
+      packageInfoProvider: () async => _mockPackageInfo(buildNumber: 12),
+      tempDirProvider: () async => tempDir,
+      platformOverride: 'android',
+      channelOverride: 'production',
+      authTokenProvider: () async => 'secret-bearer-token',
+    );
+
+    final release = AppReleaseModel(
+      id: 10,
+      platform: 'android',
+      channel: 'production',
+      targetAudience: 'admins',
+      versionName: '1.2.1',
+      buildNumber: 22,
+      downloadUrl: 'https://github.com/org/repo/releases/download/v1.2.1/app.apk',
+      sha256: apkSha,
+      fileSizeBytes: apkBytes.length,
+    );
+
+    await service.downloadAndVerifyApk(release);
+    expect(downloadRequestOptions, isNotNull);
+    expect(downloadRequestOptions?.headers.containsKey('Authorization'), isFalse);
+  });
 }

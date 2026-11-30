@@ -23,6 +23,7 @@ import 'widgets/edit_comment_sheet.dart';
 import 'widgets/ticket_sla_card.dart';
 import 'widgets/equipment_loan_card.dart';
 import 'widgets/handover_asset_sheet.dart';
+import 'widgets/report_return_asset_sheet.dart';
 import 'widgets/return_asset_sheet.dart';
 import 'widgets/revision_request_sheet.dart';
 import 'widgets/ticket_edit_form_sheet.dart';
@@ -1797,6 +1798,7 @@ class _AdminTicketDetailScreenState
                     const SizedBox(height: 10),
                     TicketSlaCard(ticket: _ticket),
                     _buildEquipmentLoanCard(),
+                    _buildBookingActionCard(),
                     _buildPrioritySelector(),
                   ],
                 ),
@@ -2816,8 +2818,189 @@ class _AdminTicketDetailScreenState
     return EquipmentLoanCard(
       ticket: _ticket,
       canManage: _ticket.canSerahkan || _ticket.canKembalikan,
+      canReportReturn: _ticket.canLaporKembali,
       onHandover: _handleSerahkanAlat,
+      onReportReturn: _handleLaporKembaliAlat,
       onReturn: _handleKembalikanAlat,
+    );
+  }
+
+  Widget _buildBookingActionCard() {
+    if (!_ticket.hasBooking || _ticket.isEquipmentLoan) {
+      return const SizedBox.shrink();
+    }
+    if (!_ticket.canFinishBookingEarly) {
+      return const SizedBox.shrink();
+    }
+    return Container(
+      margin: const EdgeInsets.only(top: 10),
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFA7F3D0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _ticket.bookingNamaAset ?? 'Reservasi Ruangan',
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 14,
+              color: Color(0xFF0F172A),
+            ),
+          ),
+          if (_ticket.bookingWaktu != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Jadwal: ${_ticket.bookingWaktu!}',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+            ),
+          ],
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            height: 40,
+            child: ElevatedButton.icon(
+              onPressed: _handleFinishBookingEarly,
+              icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
+              label: const Text(
+                'Selesaikan Pemakaian Ruangan',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF059669),
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleFinishBookingEarly() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Selesaikan Ruangan?'),
+        content: Text(
+          'Ruangan ${_ticket.bookingNamaAset ?? ''} akan ditandai selesai sekarang dan statusnya di Live Monitor langsung kembali Tersedia.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Ya, Selesaikan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final res = await _ticketService.finishBookingEarly(_ticket.id);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor:
+            res['success'] == true ? AppTheme.success : AppTheme.danger,
+        content: Text(
+          res['message']?.toString() ??
+              (res['success'] == true
+                  ? 'Pemakaian ruangan berhasil diselesaikan'
+                  : 'Gagal menyelesaikan pemakaian ruangan'),
+        ),
+      ),
+    );
+    if (res['success'] == true) {
+      await CacheService.removeByPrefix('ticket_');
+      ref.read(adminTicketProvider.notifier).refresh();
+      ref.read(monitorProvider.notifier).refresh();
+      await _loadTicketDetail();
+    }
+  }
+
+  Future<void> _handleLaporKembaliAlat() async {
+    await ReportReturnAssetSheet.show(
+      context,
+      ticketId: _ticket.id,
+      borrowerName: _ticket.requesterName,
+      equipmentText: _ticket.alatText,
+      scheduleText: _ticket.rentangWaktu,
+      onConfirm: (catatan, attachments) async {
+        final res = await _ticketService.laporKembaliAlat(
+          _ticket.id,
+          catatan: catatan,
+          attachments: attachments,
+        );
+        if (!mounted) return false;
+        if (res['success'] == true) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              margin: const EdgeInsets.all(16),
+              backgroundColor: const Color(0xFF4F46E5),
+              content: Row(
+                children: [
+                  const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      res['message']?.toString() ??
+                          'Laporan pengembalian alat berhasil dikirim',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await _invalidateTicketCaches();
+          ref.read(adminTicketProvider.notifier).refresh();
+          ref.read(monitorProvider.notifier).refresh();
+          await _loadTicketDetail();
+          return true;
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              margin: const EdgeInsets.all(16),
+              backgroundColor: AppTheme.danger,
+              content: Row(
+                children: [
+                  const Icon(Icons.error_outline_rounded, color: Colors.white, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      res['message']?.toString() ??
+                          'Gagal mengirim laporan pengembalian alat',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          return false;
+        }
+      },
     );
   }
 

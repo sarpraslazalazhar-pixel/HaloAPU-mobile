@@ -23,6 +23,8 @@ class TicketRepository {
     String? status,
     String? tab,
     String? loanStage,
+    String? facilityType,
+    String? facilityStage,
     String? search,
     int page = 1,
     int perPage = 15,
@@ -30,6 +32,8 @@ class TicketRepository {
     final cacheKey = CacheService.ticketListKey(
       tab: tab,
       loanStage: loanStage,
+      facilityType: facilityType,
+      facilityStage: facilityStage,
       status: status,
       search: search,
       page: page,
@@ -47,6 +51,12 @@ class TicketRepository {
       }
       if (loanStage != null && loanStage.isNotEmpty) {
         params['loan_stage'] = loanStage;
+      }
+      if (facilityType != null && facilityType.isNotEmpty) {
+        params['facility_type'] = facilityType;
+      }
+      if (facilityStage != null && facilityStage.isNotEmpty) {
+        params['facility_stage'] = facilityStage;
       }
       if (search != null && search.isNotEmpty) {
         params['search'] = search;
@@ -417,6 +427,43 @@ class TicketRepository {
     }
   }
 
+  /// Report borrowed asset/device as returned by requester.
+  Future<TicketModel> laporKembaliAlat(
+    String ticketId, {
+    String? catatan,
+    List<XFile>? attachments,
+  }) async {
+    try {
+      final cleanId = ticketId.replaceAll('-', '');
+      final formData = FormData.fromMap({
+        if (catatan != null && catatan.trim().isNotEmpty)
+          'catatan_pengajuan_kembali': catatan.trim(),
+      });
+      if (attachments != null && attachments.isNotEmpty) {
+        for (final file in attachments.take(3)) {
+          formData.files.add(MapEntry('lampiran[]', await _buildMultipartAttachment(file)));
+        }
+      }
+      final response = await _apiClient.dio.post(
+        '/tickets/$cleanId/lapor-kembali-alat',
+        data: formData,
+      );
+      if (response.statusCode != 200) {
+        throw Exception(
+          response.data['message'] ?? 'Gagal mengirim laporan pengembalian alat',
+        );
+      }
+      await CacheService.removeByPrefix('ticket_');
+      return TicketModel.safeFromJson(
+        Map<String, dynamic>.from(response.data['data'] as Map),
+      );
+    } on DioException catch (e) {
+      throw Exception(
+        e.response?.data['message'] ?? 'Gagal mengirim laporan pengembalian alat',
+      );
+    }
+  }
+
   /// Return borrowed asset/device (Admin).
   Future<TicketModel> kembalikanAlat(
     String ticketId, {
@@ -449,6 +496,36 @@ class TicketRepository {
       );
     } on DioException catch (e) {
       throw Exception(e.response?.data['message'] ?? 'Gagal menandai pengembalian alat');
+    }
+  }
+
+  /// Finish an active room booking early.
+  Future<TicketModel> finishBookingEarly(
+    String ticketId, {
+    String? catatan,
+  }) async {
+    try {
+      final cleanId = ticketId.replaceAll('-', '');
+      final response = await _apiClient.dio.post(
+        '/tickets/$cleanId/finish-booking',
+        data: {
+          if (catatan != null && catatan.trim().isNotEmpty)
+            'catatan': catatan.trim(),
+        },
+      );
+      if (response.statusCode != 200) {
+        throw Exception(
+          response.data['message'] ?? 'Gagal menyelesaikan pemakaian ruangan',
+        );
+      }
+      await CacheService.removeByPrefix('ticket_');
+      return TicketModel.safeFromJson(
+        Map<String, dynamic>.from(response.data['data'] as Map),
+      );
+    } on DioException catch (e) {
+      throw Exception(
+        e.response?.data['message'] ?? 'Gagal menyelesaikan pemakaian ruangan',
+      );
     }
   }
 

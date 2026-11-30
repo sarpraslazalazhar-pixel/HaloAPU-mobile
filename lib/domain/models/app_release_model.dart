@@ -3,6 +3,7 @@ class AppReleaseModel {
   final int id;
   final String platform;
   final String channel;
+  final String targetAudience;
   final String versionName;
   final int buildNumber;
   final int minSupportedBuildNumber;
@@ -18,6 +19,7 @@ class AppReleaseModel {
     required this.id,
     required this.platform,
     required this.channel,
+    this.targetAudience = 'all',
     required this.versionName,
     required this.buildNumber,
     this.minSupportedBuildNumber = 0,
@@ -31,10 +33,17 @@ class AppReleaseModel {
   });
 
   factory AppReleaseModel.fromJson(Map<String, dynamic> json) {
+    final rawTargetAudience =
+        (json['target_audience'] ?? json['targetAudience'] ?? 'all')
+            .toString()
+            .trim()
+            .toLowerCase();
+
     return AppReleaseModel(
       id: _parseInt(json['id']) ?? 0,
       platform: (json['platform'] ?? 'android').toString(),
       channel: (json['channel'] ?? 'production').toString(),
+      targetAudience: rawTargetAudience.isEmpty ? 'all' : rawTargetAudience,
       versionName: (json['version_name'] ?? json['versionName'] ?? '').toString(),
       buildNumber: _parseInt(json['build_number'] ?? json['buildNumber']) ?? 0,
       minSupportedBuildNumber: _parseInt(

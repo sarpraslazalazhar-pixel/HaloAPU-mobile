@@ -51,6 +51,8 @@ sealed class TicketModel with _$TicketModel {
       'penerima_alat_user_id',
       'kondisi_serah',
       'catatan_serah',
+      'pengembalian_diajukan_at',
+      'catatan_pengajuan_kembali',
       'dikembalikan_at',
       'diterima_kembali_oleh',
       'kondisi_kembali',
@@ -59,8 +61,10 @@ sealed class TicketModel with _$TicketModel {
       'alat_text',
       'rentang_waktu',
       'can_serahkan',
+      'can_lapor_kembali',
       'can_kembalikan',
       'lampiran_serah',
+      'lampiran_pengajuan_kembali',
       'lampiran_kembali',
       'wajib_kembali',
       'sla_response_time',
@@ -72,6 +76,19 @@ sealed class TicketModel with _$TicketModel {
       'is_sla_paused',
       'is_booking_past',
       'booking_end_time',
+      'is_equipment_loan',
+      'has_booking',
+      'booking_id',
+      'booking_nama_aset',
+      'booking_tipe',
+      'booking_status',
+      'booking_status_label',
+      'booking_waktu',
+      'booking_start_iso',
+      'booking_end_iso',
+      'can_finish_booking_early',
+      'is_my_loan',
+      'needs_my_return',
     ];
 
     final hasExtraKeys = extraKeys.any((k) => map.containsKey(k) && map[k] != null);
@@ -408,6 +425,12 @@ extension TicketModelX on TicketModel {
   }
   String? get kondisiSerah => _nonEmptyString(parsedFormData?['kondisi_serah']);
   String? get catatanSerah => _nonEmptyString(parsedFormData?['catatan_serah']);
+  bool get isPengembalianDiajukan =>
+      parsedFormData?['pengembalian_diajukan_at'] != null;
+  String? get pengembalianDiajukanAtFormatted =>
+      _nonEmptyString(parsedFormData?['pengembalian_diajukan_at']);
+  String? get catatanPengajuanKembali =>
+      _nonEmptyString(parsedFormData?['catatan_pengajuan_kembali']);
   bool get isSudahDikembalikan => parsedFormData?['dikembalikan_at'] != null;
   String? get dikembalikanAtFormatted => _nonEmptyString(parsedFormData?['dikembalikan_at']);
   String? get diterimaKembaliOleh => _nonEmptyString(parsedFormData?['diterima_kembali_oleh']);
@@ -417,9 +440,34 @@ extension TicketModelX on TicketModel {
   String? get alatText => _nonEmptyString(parsedFormData?['alat_text']);
   String? get rentangWaktu => _nonEmptyString(parsedFormData?['rentang_waktu']);
   bool get canSerahkan => parsedFormData?['can_serahkan'] == true;
+  bool get canLaporKembali => parsedFormData?['can_lapor_kembali'] == true;
   bool get canKembalikan => parsedFormData?['can_kembalikan'] == true;
+  bool get isEquipmentLoan =>
+      parsedFormData?['is_equipment_loan'] == true || isPengembalianAlat;
+  bool get hasBooking =>
+      parsedFormData?['has_booking'] == true || bookingId != null;
+  int? get bookingId {
+    final val = parsedFormData?['booking_id'];
+    if (val is int) return val;
+    return int.tryParse(val?.toString() ?? '');
+  }
+  String? get bookingNamaAset =>
+      _nonEmptyString(parsedFormData?['booking_nama_aset']);
+  String? get bookingTipe => _nonEmptyString(parsedFormData?['booking_tipe']);
+  String? get bookingStatus =>
+      _nonEmptyString(parsedFormData?['booking_status']);
+  String? get bookingStatusLabel =>
+      _nonEmptyString(parsedFormData?['booking_status_label']);
+  String? get bookingWaktu =>
+      _nonEmptyString(parsedFormData?['booking_waktu']);
+  bool get canFinishBookingEarly =>
+      parsedFormData?['can_finish_booking_early'] == true;
+  bool get isMyLoan => parsedFormData?['is_my_loan'] == true;
+  bool get needsMyReturn => parsedFormData?['needs_my_return'] == true;
   List<Map<String, dynamic>> get lampiranSerah =>
       _parseAttachmentList(parsedFormData?['lampiran_serah']);
+  List<Map<String, dynamic>> get lampiranPengajuanKembali =>
+      _parseAttachmentList(parsedFormData?['lampiran_pengajuan_kembali']);
   List<Map<String, dynamic>> get lampiranKembali =>
       _parseAttachmentList(parsedFormData?['lampiran_kembali']);
   String? get slaResponseTime =>
@@ -479,6 +527,8 @@ extension TicketModelX on TicketModel {
       'penerima_alat_user_id',
       'kondisi_serah',
       'catatan_serah',
+      'pengembalian_diajukan_at',
+      'catatan_pengajuan_kembali',
       'dikembalikan_at',
       'diterima_kembali_oleh',
       'kondisi_kembali',
@@ -487,8 +537,10 @@ extension TicketModelX on TicketModel {
       'alat_text',
       'rentang_waktu',
       'can_serahkan',
+      'can_lapor_kembali',
       'can_kembalikan',
       'lampiran_serah',
+      'lampiran_pengajuan_kembali',
       'lampiran_kembali',
       'wajib_kembali',
       'sla_response_time',
@@ -500,6 +552,19 @@ extension TicketModelX on TicketModel {
       'is_sla_paused',
       'is_booking_past',
       'booking_end_time',
+      'is_equipment_loan',
+      'has_booking',
+      'booking_id',
+      'booking_nama_aset',
+      'booking_tipe',
+      'booking_status',
+      'booking_status_label',
+      'booking_waktu',
+      'booking_start_iso',
+      'booking_end_iso',
+      'can_finish_booking_early',
+      'is_my_loan',
+      'needs_my_return',
       'deskripsi',
     };
 
@@ -508,6 +573,7 @@ extension TicketModelX on TicketModel {
       if (internalKeys.contains(lowerKey) ||
           lowerKey.startsWith('is_') ||
           lowerKey.startsWith('sla_') ||
+          lowerKey.startsWith('booking_') ||
           lowerKey.contains('deadline') ||
           lowerKey.contains('breached') ||
           lowerKey == 'booking_end_time') {

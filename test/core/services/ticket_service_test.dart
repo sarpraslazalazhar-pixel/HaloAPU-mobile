@@ -239,4 +239,36 @@ void main() {
     expect(returnForm.files.length, 1);
     expect(returnForm.files.first.key, 'lampiran[]');
   });
+
+  test('laporKembaliAlat mengirim POST /tickets/{id}/lapor-kembali-alat multipart FormData', () async {
+    late _FakeAdapter captured;
+    final service = _serviceReturning(
+      200,
+      '{"success":true,"message":"Laporan terkirim","data":{"id":"10","status_peminjaman":"Menunggu Konfirmasi Kembali"}}',
+      'application/json',
+      onAdapterCreated: (a) => captured = a,
+    );
+
+    final dummyFile = XFile.fromData(
+      Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0]),
+      name: 'bukti_lapor.jpg',
+    );
+
+    final res = await service.laporKembaliAlat(
+      '10-20',
+      catatan: 'Sudah taruh di loket GA',
+      attachments: [dummyFile],
+    );
+
+    expect(res['success'], isTrue);
+    expect(captured.lastOptions?.method, 'POST');
+    expect(captured.lastOptions?.path, '/tickets/1020/lapor-kembali-alat');
+    final formData = captured.lastOptions?.data as FormData;
+    expect(
+      Map.fromEntries(formData.fields)['catatan_pengajuan_kembali'],
+      'Sudah taruh di loket GA',
+    );
+    expect(formData.files.length, 1);
+    expect(formData.files.first.key, 'lampiran[]');
+  });
 }

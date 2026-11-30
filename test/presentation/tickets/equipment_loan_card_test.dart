@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import 'package:halo_apu_mobile/presentation/tickets/widgets/equipment_loan_card.dart';
 import 'package:halo_apu_mobile/presentation/tickets/widgets/handover_asset_sheet.dart';
+import 'package:halo_apu_mobile/presentation/tickets/widgets/report_return_asset_sheet.dart';
 import 'package:halo_apu_mobile/presentation/tickets/widgets/return_asset_sheet.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -10,17 +11,21 @@ TicketModel _makeLoanTicket({
   String status = 'solve',
   String? statusPeminjaman,
   bool canSerahkan = false,
+  bool canLaporKembali = false,
   bool canKembalikan = false,
   String? diserahkanAt,
   String? diserahkanOleh,
   String? penerimaAlat,
   String? kondisiSerah,
   String? catatanSerah,
+  String? pengembalianDiajukanAt,
+  String? catatanPengajuanKembali,
   String? dikembalikanAt,
   String? diterimaKembaliOleh,
   String? kondisiKembali,
   String? catatanKembali,
   List<Map<String, dynamic>>? lampiranSerah,
+  List<Map<String, dynamic>>? lampiranPengajuanKembali,
   List<Map<String, dynamic>>? lampiranKembali,
 }) {
   return TicketModel.safeFromJson({
@@ -35,17 +40,21 @@ TicketModel _makeLoanTicket({
     'rentang_waktu': '25 Nov 2026 - 26 Nov 2026',
     'status_peminjaman': statusPeminjaman,
     'can_serahkan': canSerahkan,
+    'can_lapor_kembali': canLaporKembali,
     'can_kembalikan': canKembalikan,
     'diserahkan_at': diserahkanAt,
     'diserahkan_oleh': diserahkanOleh,
     'penerima_alat': penerimaAlat,
     'kondisi_serah': kondisiSerah,
     'catatan_serah': catatanSerah,
+    'pengembalian_diajukan_at': pengembalianDiajukanAt,
+    'catatan_pengajuan_kembali': catatanPengajuanKembali,
     'dikembalikan_at': dikembalikanAt,
     'diterima_kembali_oleh': diterimaKembaliOleh,
     'kondisi_kembali': kondisiKembali,
     'catatan_kembali': catatanKembali,
     'lampiran_serah': lampiranSerah,
+    'lampiran_pengajuan_kembali': lampiranPengajuanKembali,
     'lampiran_kembali': lampiranKembali,
   });
 }
@@ -302,5 +311,133 @@ void main() {
 
     expect(submittedKondisi, 'rusak');
     expect(submittedCatatan, 'Lensa retak');
+  });
+
+  testWidgets('EquipmentLoanCard requester mode shows Lapor Sudah Kembalikan button when canReportReturn is true', (tester) async {
+    var reportTapped = false;
+
+    final ticket = _makeLoanTicket(
+      statusPeminjaman: 'Sedang Dipinjam',
+      canSerahkan: false,
+      canLaporKembali: true,
+      canKembalikan: false,
+      diserahkanAt: '25 Nov 2026, 09:00',
+      diserahkanOleh: 'Operator GA',
+      penerimaAlat: 'Budi Peminjam',
+      kondisiSerah: 'baik',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: EquipmentLoanCard(
+              ticket: ticket,
+              canManage: false,
+              canReportReturn: true,
+              onReportReturn: () => reportTapped = true,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Lapor Sudah Kembalikan'), findsOneWidget);
+    expect(find.text('Tandai Sudah Dikembalikan'), findsNothing);
+
+    await tester.tap(find.text('Lapor Sudah Kembalikan'));
+    expect(reportTapped, isTrue);
+  });
+
+  testWidgets('EquipmentLoanCard displays Menunggu Konfirmasi Kembali block, requester attachments & operator confirmation button', (tester) async {
+    var confirmTapped = false;
+
+    final ticket = _makeLoanTicket(
+      statusPeminjaman: 'Menunggu Konfirmasi Kembali',
+      canSerahkan: true,
+      canLaporKembali: false,
+      canKembalikan: true,
+      diserahkanAt: '25 Nov 2026, 09:00',
+      diserahkanOleh: 'Operator GA',
+      pengembalianDiajukanAt: '25 Nov 2026, 15:30',
+      catatanPengajuanKembali: 'Sudah taruh di meja GA',
+      lampiranPengajuanKembali: [
+        {'id': 11, 'fileName': 'bukti_lapor.jpg', 'mimeType': 'image/jpeg', 'fileSize': 4096},
+      ],
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: EquipmentLoanCard(
+              ticket: ticket,
+              canManage: true,
+              canReportReturn: false,
+              onReturn: () => confirmTapped = true,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Menunggu Konfirmasi Kembali'), findsOneWidget);
+    expect(find.text('Pemohon melaporkan alat sudah dikembalikan'), findsOneWidget);
+    expect(find.text('Dilaporkan pada 25 Nov 2026, 15:30.'), findsOneWidget);
+    expect(find.text('"Sudah taruh di meja GA"'), findsOneWidget);
+    expect(find.text('Lampiran Laporan Pemohon (1)'), findsOneWidget);
+    expect(find.text('bukti_lapor.jpg'), findsOneWidget);
+
+    expect(find.text('Tandai Sudah Dikasih'), findsNothing);
+    expect(find.text('Langsung Tandai Dikembalikan'), findsNothing);
+    expect(find.text('Konfirmasi Pengembalian'), findsOneWidget);
+
+    await tester.tap(find.text('Konfirmasi Pengembalian'));
+    expect(confirmTapped, isTrue);
+  });
+
+  testWidgets('ReportReturnAssetSheet renders info banner and submits note & attachments', (tester) async {
+    String? submittedCatatan;
+    List<XFile>? submittedFiles;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ReportReturnAssetSheet(
+            ticketId: '160-864-5',
+            borrowerName: 'Budi Peminjam',
+            equipmentText: 'Infokus',
+            scheduleText: '25 Nov 2026',
+            onConfirm: (catatan, attachments) async {
+              submittedCatatan = catatan;
+              submittedFiles = attachments;
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+
+    expect(find.text('Lapor Sudah Mengembalikan Alat'), findsOneWidget);
+    expect(
+      find.textContaining('Menunggu Konfirmasi Kembali'),
+      findsOneWidget,
+    );
+
+    await tester.enterText(
+      find.widgetWithText(
+        TextField,
+        'Contoh: Alat sudah diletakkan di meja piket GA lengkap dengan tas & kabel HDMI...',
+      ),
+      'Sudah taruh di meja GA',
+    );
+    await tester.ensureVisible(find.text('Kirim Laporan Pengembalian'));
+    await tester.tap(find.text('Kirim Laporan Pengembalian'));
+    await tester.pumpAndSettle();
+
+    expect(submittedCatatan, 'Sudah taruh di meja GA');
+    expect(submittedFiles, isEmpty);
   });
 }

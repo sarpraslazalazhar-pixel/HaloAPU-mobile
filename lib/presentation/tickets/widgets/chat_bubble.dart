@@ -47,6 +47,7 @@ class ChatBubble extends StatelessWidget {
     // System event actions
     if (action == 'dibuat' ||
         action == 'alat_diserahkan' ||
+        action == 'pengajuan_kembali_alat' ||
         action == 'alat_dikembalikan' ||
         action.contains('assign') ||
         action.contains('status') ||
@@ -123,6 +124,12 @@ class ChatBubble extends StatelessWidget {
       bgColor = const Color(0xFFE0F2FE);
       borderColor = const Color(0xFFBAE6FD);
       actionBadgeLabel = 'Alat Diserahkan';
+    } else if (actionLower == 'pengajuan_kembali_alat') {
+      icon = Icons.assignment_return_outlined;
+      iconColor = const Color(0xFF4F46E5);
+      bgColor = const Color(0xFFEEF2FF);
+      borderColor = const Color(0xFFC7D2FE);
+      actionBadgeLabel = 'Laporan Pengembalian Alat';
     } else if (actionLower == 'alat_dikembalikan') {
       icon = Icons.assignment_turned_in_rounded;
       iconColor = const Color(0xFF059669);

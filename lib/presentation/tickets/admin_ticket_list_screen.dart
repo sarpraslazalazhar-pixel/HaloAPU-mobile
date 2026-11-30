@@ -12,6 +12,7 @@ import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import '../widgets/custom_bottom_nav.dart';
 import 'providers/admin_ticket_provider.dart';
 import 'widgets/handover_asset_sheet.dart';
+import 'widgets/report_return_asset_sheet.dart';
 import 'widgets/return_asset_sheet.dart';
 import 'widgets/ticket_card.dart';
 import '../widgets/pagination_footer.dart';
@@ -34,6 +35,7 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
   final List<String> _filters = ['Semua', 'Aktif', 'Terbuka', 'Diproses', 'Perlu Revisi', 'Tertunda', 'Selesai', 'Ditolak'];
   static const List<({String key, String label})> _loanStageFilters = [
     (key: 'aktif', label: 'Perlu Tindakan'),
+    (key: 'menunggu_konfirmasi', label: 'Dilaporkan Kembali'),
     (key: 'menunggu_diserahkan', label: 'Menunggu Dikasih'),
     (key: 'sedang_dipinjam', label: 'Sedang Dipinjam'),
     (key: 'dikembalikan', label: 'Sudah Dikembalikan'),
@@ -189,6 +191,51 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
     );
   }
 
+  Future<void> _handleQuickReportReturn(TicketModel ticket) async {
+    await ReportReturnAssetSheet.show(
+      context,
+      ticketId: ticket.id,
+      borrowerName: ticket.requesterName,
+      equipmentText: ticket.alatText,
+      scheduleText: ticket.rentangWaktu,
+      onConfirm: (catatan, attachments) async {
+        final res = await _ticketService.laporKembaliAlat(
+          ticket.id,
+          catatan: catatan,
+          attachments: attachments,
+        );
+        if (!mounted) return false;
+        if (res['success'] == true) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: const Color(0xFF4F46E5),
+              content: Text(
+                res['message']?.toString() ??
+                    'Laporan pengembalian alat berhasil dikirim',
+              ),
+            ),
+          );
+          await CacheService.removeByPrefix('ticket_');
+          ref.read(adminTicketProvider.notifier).refresh();
+          ref.read(monitorProvider.notifier).refresh();
+          return true;
+        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppTheme.danger,
+            content: Text(
+              res['message']?.toString() ??
+                  'Gagal mengirim laporan pengembalian alat',
+            ),
+          ),
+        );
+        return false;
+      },
+    );
+  }
+
   Widget _buildTabButton({
     required String tabKey,
     required String activeTab,
@@ -268,6 +315,8 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
     final ticketState = ref.watch(adminTicketProvider);
     final notifier = ref.read(adminTicketProvider.notifier);
     final canViewLoans = notifier.canViewEquipmentLoans;
+    final isLoanManager = notifier.isEquipmentLoanManager;
+    final myPendingReturnCount = notifier.myPendingReturnCount;
     final effectiveTab = (!canViewLoans && _activeTab == 'peminjaman_alat')
         ? 'masuk'
         : _activeTab;
@@ -429,7 +478,63 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                     }).toList(),
                   ),
           ),
-          
+
+          if (isLoanTab && isLoanManager && myPendingReturnCount > 0)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF3C7),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFF59E0B)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.warning_amber_rounded,
+                      size: 18, color: Color(0xFFB45309)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Anda memiliki $myPendingReturnCount alat pinjaman pribadi yang perlu dikembalikan.',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+          if (isLoanTab && !isLoanManager)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: const Color(0xFFEFF6FF),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFBFDBFE)),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.inventory_2_outlined,
+                      size: 16, color: Color(0xFF1D4ED8)),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Menampilkan alat yang Anda pinjam',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E40AF),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Ticket List
           Expanded(
             child: ticketState.when(
@@ -493,11 +598,17 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                       return TicketCard(
                         ticket: ticket,
                         showLoanDetails: isLoanTab,
+                        showPersonalLoanBadge: isLoanTab,
                         onQuickHandover: isLoanTab && ticket.canSerahkan
                             ? () => _handleQuickHandover(ticket)
                             : null,
                         onQuickReturn: isLoanTab && ticket.canKembalikan
                             ? () => _handleQuickReturn(ticket)
+                            : null,
+                        onQuickReportReturn: isLoanTab &&
+                                ticket.canLaporKembali &&
+                                ticket.isSudahDiserahkan
+                            ? () => _handleQuickReportReturn(ticket)
                             : null,
                         onTap: () {
                           if (effectiveTab == 'saya_ajukan') {

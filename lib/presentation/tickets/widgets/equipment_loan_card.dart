@@ -9,14 +9,18 @@ import 'loan_sheet_components.dart';
 class EquipmentLoanCard extends StatelessWidget {
   final TicketModel ticket;
   final bool canManage;
+  final bool canReportReturn;
   final VoidCallback? onHandover;
+  final VoidCallback? onReportReturn;
   final VoidCallback? onReturn;
 
   const EquipmentLoanCard({
     super.key,
     required this.ticket,
     this.canManage = false,
+    this.canReportReturn = false,
     this.onHandover,
+    this.onReportReturn,
     this.onReturn,
   });
 
@@ -24,12 +28,14 @@ class EquipmentLoanCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isSolved = ticket.status == TicketStatus.solved;
     final hasHandedOver = ticket.isSudahDiserahkan;
+    final isReturnReported = ticket.isPengembalianDiajukan;
     final isReturned = ticket.isSudahDikembalikan;
     final skippedHandover = !hasHandedOver && isReturned;
     final isOverdue = ticket.statusPeminjaman == 'Belum Dikembalikan';
     final statusPill = resolveLoanStatusVisual(ticket);
 
     final serahAttachments = ticket.lampiranSerah;
+    final pengajuanKembaliAttachments = ticket.lampiranPengajuanKembali;
     final kembaliAttachments = ticket.lampiranKembali;
 
     return Container(
@@ -288,22 +294,92 @@ class EquipmentLoanCard extends StatelessWidget {
                 _StepperRow(
                   icon: isReturned
                       ? Icons.check_circle_outline_rounded
-                      : (isOverdue
-                          ? Icons.warning_amber_rounded
-                          : Icons.schedule_rounded),
+                      : (isReturnReported
+                          ? Icons.schedule_rounded
+                          : (isOverdue
+                              ? Icons.warning_amber_rounded
+                              : Icons.schedule_rounded)),
                   iconBg: isReturned
                       ? const Color(0xFFD1FAE5)
-                      : (isOverdue
-                          ? const Color(0xFFFFE4E6)
-                          : const Color(0xFFF1F5F9)),
+                      : (isReturnReported
+                          ? const Color(0xFFE0E7FF)
+                          : (isOverdue
+                              ? const Color(0xFFFFE4E6)
+                              : const Color(0xFFF1F5F9))),
                   iconColor: isReturned
                       ? const Color(0xFF047857)
-                      : (isOverdue
-                          ? const Color(0xFFBE123C)
-                          : const Color(0xFF94A3B8)),
+                      : (isReturnReported
+                          ? const Color(0xFF4338CA)
+                          : (isOverdue
+                              ? const Color(0xFFBE123C)
+                              : const Color(0xFF94A3B8))),
                   title: '3. Alat Dikembalikan',
-                  body: isReturned
-                      ? _PhaseDetailBox(
+                  body: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isReturnReported && !isReturned) ...[
+                        _PhaseDetailBox(
+                          bgColor: const Color(0xFFEEF2FF),
+                          borderColor: const Color(0xFFC7D2FE),
+                          children: [
+                            const Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  'Pemohon melaporkan alat sudah dikembalikan',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF312E81),
+                                  ),
+                                ),
+                                _TinyBadge(
+                                  label: 'Menunggu Konfirmasi Operator',
+                                  bg: Color(0xFFE0E7FF),
+                                  fg: Color(0xFF3730A3),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Text(
+                              'Dilaporkan pada ${ticket.pengembalianDiajukanAtFormatted ?? '-'}.',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: Color(0xFF3730A3),
+                                height: 1.35,
+                              ),
+                            ),
+                            if (ticket.catatanPengajuanKembali != null) ...[
+                              const SizedBox(height: 5),
+                              Text(
+                                '"${ticket.catatanPengajuanKembali!}"',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontStyle: FontStyle.italic,
+                                  color: Color(0xFF312E81),
+                                ),
+                              ),
+                            ],
+                            if (pengajuanKembaliAttachments.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              const Divider(
+                                height: 1,
+                                color: Color(0xFFC7D2FE),
+                              ),
+                              const SizedBox(height: 8),
+                              _LoanAttachmentPreviewList(
+                                title:
+                                    'Lampiran Laporan Pemohon (${pengajuanKembaliAttachments.length})',
+                                attachments: pengajuanKembaliAttachments,
+                                accentColor: const Color(0xFF4F46E5),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ] else if (isReturned)
+                        _PhaseDetailBox(
                           bgColor: const Color(0xFFECFDF5),
                           borderColor: const Color(0xFFA7F3D0),
                           children: [
@@ -344,6 +420,20 @@ class EquipmentLoanCard extends StatelessWidget {
                                 ),
                               ),
                             ],
+                            if (pengajuanKembaliAttachments.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              const Divider(
+                                height: 1,
+                                color: Color(0xFFA7F3D0),
+                              ),
+                              const SizedBox(height: 8),
+                              _LoanAttachmentPreviewList(
+                                title:
+                                    'Lampiran Laporan Pemohon (${pengajuanKembaliAttachments.length})',
+                                attachments: pengajuanKembaliAttachments,
+                                accentColor: const Color(0xFF4F46E5),
+                              ),
+                            ],
                             if (kembaliAttachments.isNotEmpty) ...[
                               const SizedBox(height: 8),
                               const Divider(
@@ -360,7 +450,8 @@ class EquipmentLoanCard extends StatelessWidget {
                             ],
                           ],
                         )
-                      : Text(
+                      else
+                        Text(
                           isOverdue
                               ? 'Batas jadwal peminjaman telah lewat dan alat belum ditandai kembali.'
                               : 'Menunggu konfirmasi pengembalian oleh operator/admin.',
@@ -374,7 +465,44 @@ class EquipmentLoanCard extends StatelessWidget {
                             height: 1.35,
                           ),
                         ),
+                    ],
+                  ),
                 ),
+
+                // Requester action: Lapor Sudah Kembalikan
+                if (canReportReturn &&
+                    isSolved &&
+                    !isReturned &&
+                    !isReturnReported &&
+                    onReportReturn != null) ...[
+                  const SizedBox(height: 14),
+                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 40,
+                    child: ElevatedButton.icon(
+                      onPressed: onReportReturn,
+                      icon: const Icon(Icons.assignment_return_outlined, size: 16),
+                      label: const Text(
+                        'Lapor Sudah Kembalikan',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF4F46E5),
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        minimumSize: const Size(0, 40),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
 
                 // Admin actions (ONLY when canManage == true)
                 if (canManage &&
@@ -384,7 +512,7 @@ class EquipmentLoanCard extends StatelessWidget {
                   const SizedBox(height: 14),
                   const Divider(height: 1, color: Color(0xFFF1F5F9)),
                   const SizedBox(height: 12),
-                  if (ticket.canSerahkan) ...[
+                  if (ticket.canSerahkan && !isReturnReported) ...[
                     SizedBox(
                       width: double.infinity,
                       height: 40,
@@ -448,9 +576,11 @@ class EquipmentLoanCard extends StatelessWidget {
                           Icons.check_circle_outline_rounded,
                           size: 16,
                         ),
-                        label: const Text(
-                          'Tandai Sudah Dikembalikan',
-                          style: TextStyle(
+                        label: Text(
+                          isReturnReported
+                              ? 'Konfirmasi Pengembalian'
+                              : 'Tandai Sudah Dikembalikan',
+                          style: const TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.bold,
                           ),

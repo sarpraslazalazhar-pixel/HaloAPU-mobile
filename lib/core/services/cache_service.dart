@@ -172,15 +172,19 @@ class CacheService {
   static String ticketListKey({
     String? tab,
     String? loanStage,
+    String? facilityType,
+    String? facilityStage,
     String? status,
     String? search,
     int page = 1,
   }) {
     final cleanTab = tab ?? 'all';
     final cleanStage = loanStage ?? 'none';
+    final cleanFacType = facilityType ?? 'all';
+    final cleanFacStage = facilityStage ?? 'all';
     final cleanStatus = status ?? 'all';
     final cleanSearch = search?.trim() ?? '';
-    return 'ticket_list_tab_${cleanTab}_stage_${cleanStage}_status_${cleanStatus}_search_${cleanSearch}_page_$page';
+    return 'ticket_list_tab_${cleanTab}_stage_${cleanStage}_ftype_${cleanFacType}_fstage_${cleanFacStage}_status_${cleanStatus}_search_${cleanSearch}_page_$page';
   }
 
   /// Menghasilkan cache key untuk detail tiket berdasarkan [id].

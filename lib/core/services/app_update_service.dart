@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:halo_apu_mobile/core/config/api_config.dart';
 import 'package:halo_apu_mobile/core/config/app_flavor.dart';
+import 'package:halo_apu_mobile/core/storage/secure_storage_helper.dart';
 import 'package:halo_apu_mobile/domain/models/app_release_model.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -68,6 +69,7 @@ class AppUpdateService {
   final Future<OpenResult> Function(String filePath)? _openInstaller;
   final Future<bool> Function(Uri uri)? _urlLauncher;
   final DateTime Function()? _nowProvider;
+  final Future<String?> Function()? _authTokenProvider;
 
   AppUpdateService({
     Dio? dio,
@@ -78,6 +80,7 @@ class AppUpdateService {
     Future<OpenResult> Function(String filePath)? openInstaller,
     Future<bool> Function(Uri uri)? urlLauncher,
     DateTime Function()? nowProvider,
+    Future<String?> Function()? authTokenProvider,
   })  : _customDio = dio,
         _packageInfoProvider = packageInfoProvider,
         _tempDirProvider = tempDirProvider,
@@ -85,7 +88,8 @@ class AppUpdateService {
         _channelOverride = channelOverride,
         _openInstaller = openInstaller,
         _urlLauncher = urlLauncher,
-        _nowProvider = nowProvider;
+        _nowProvider = nowProvider,
+        _authTokenProvider = authTokenProvider;
 
   Dio get _dio =>
       _customDio ??
@@ -173,6 +177,21 @@ class AppUpdateService {
     final channel = _channelOverride ?? FlavorConfig.releaseChannel;
 
     try {
+      String? authToken;
+      try {
+        authToken = await (_authTokenProvider ??
+            () => SafeSecureStorage.read('auth_token'))();
+      } catch (_) {
+        authToken = null;
+      }
+
+      final trimmedToken = authToken?.trim();
+      final requestHeaders = <String, dynamic>{
+        'Accept': 'application/json',
+        if (trimmedToken != null && trimmedToken.isNotEmpty)
+          'Authorization': 'Bearer $trimmedToken',
+      };
+
       final response = await _dio.get(
         '/app-version',
         queryParameters: {
@@ -180,6 +199,7 @@ class AppUpdateService {
           'channel': channel,
         },
         options: Options(
+          headers: requestHeaders,
           sendTimeout: _checkTimeout,
           receiveTimeout: _checkTimeout,
         ),

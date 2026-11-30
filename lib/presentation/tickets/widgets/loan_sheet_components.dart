@@ -47,6 +47,16 @@ String formatLoanBytesLabel(int bytes) {
     );
   }
 
+  if (ticket.isPengembalianDiajukan ||
+      statusPeminjaman == 'Menunggu Konfirmasi Kembali') {
+    return (
+      label: 'Menunggu Konfirmasi Kembali',
+      bg: const Color(0xFFE0E7FF),
+      fg: const Color(0xFF3730A3),
+      border: const Color(0xFFC7D2FE),
+    );
+  }
+
   if (statusPeminjaman == 'Belum Dikembalikan') {
     return (
       label: 'Belum Dikembalikan',

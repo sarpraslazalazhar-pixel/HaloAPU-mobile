@@ -145,6 +145,8 @@ class TicketService {
     String? search,
     String? tab,
     String? loanStage,
+    String? facilityType,
+    String? facilityStage,
     int page = 1,
   }) async {
     try {
@@ -155,6 +157,10 @@ class TicketService {
         if (search != null && search.isNotEmpty) 'search': search,
         if (tab != null && tab.isNotEmpty) 'tab': tab,
         if (loanStage != null && loanStage.isNotEmpty) 'loan_stage': loanStage,
+        if (facilityType != null && facilityType.isNotEmpty)
+          'facility_type': facilityType,
+        if (facilityStage != null && facilityStage.isNotEmpty)
+          'facility_stage': facilityStage,
       };
       if (statuses != null && statuses.isNotEmpty) {
         queryParameters['status'] = statuses.join(',');
@@ -645,6 +651,55 @@ class TicketService {
     }
   }
 
+  Future<Map<String, dynamic>> laporKembaliAlat(
+    String id, {
+    String? catatan,
+    List<XFile>? attachments,
+  }) async {
+    try {
+      final cleanId = id.replaceAll('-', '');
+      final formData = FormData.fromMap({
+        if (catatan != null && catatan.trim().isNotEmpty)
+          'catatan_pengajuan_kembali': catatan.trim(),
+      });
+
+      if (attachments != null && attachments.isNotEmpty) {
+        for (final file in attachments.take(3)) {
+          final multipartFile = await _createMultipartFile(file);
+          formData.files.add(MapEntry('lampiran[]', multipartFile));
+        }
+      }
+
+      final response = await _dio.post(
+        '/tickets/$cleanId/lapor-kembali-alat',
+        data: formData,
+      );
+      final body = _body(response);
+      return {
+        'success': true,
+        'data': body['data'],
+        'message': body['message'] ??
+            'Laporan pengembalian alat berhasil dikirim. Menunggu konfirmasi operator.',
+      };
+    } on DioException catch (e) {
+      return {
+        'success': false,
+        'statusCode': e.response?.statusCode,
+        'message': e.response?.statusCode == 401
+            ? SessionManager.extractUnauthorizedMessage(e.response?.data)
+            : _errorMessage(
+                e.response?.data,
+                'Gagal mengirim laporan pengembalian alat',
+              ),
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Gagal mengirim laporan pengembalian alat: $e',
+      };
+    }
+  }
+
   Future<Map<String, dynamic>> kembalikanAlat(
     String id, {
     required String kondisi,
@@ -739,6 +794,45 @@ class TicketService {
       };
     } on DioException catch (e) {
       return {'success': false, 'message': _errorMessage(e.response?.data, 'Gagal melanjutkan tiket')};
+    }
+  }
+
+  Future<Map<String, dynamic>> finishBookingEarly(
+    String id, {
+    String? catatan,
+  }) async {
+    try {
+      final cleanId = id.replaceAll('-', '');
+      final response = await _dio.post(
+        '/tickets/$cleanId/finish-booking',
+        data: {
+          if (catatan != null && catatan.trim().isNotEmpty)
+            'catatan': catatan.trim(),
+        },
+      );
+      final body = _body(response);
+      return {
+        'success': true,
+        'data': body['data'],
+        'message': body['message'] ??
+            'Pemakaian ruangan berhasil diselesaikan. Ruangan kini Tersedia di Live Monitor.',
+      };
+    } on DioException catch (e) {
+      return {
+        'success': false,
+        'statusCode': e.response?.statusCode,
+        'message': e.response?.statusCode == 401
+            ? SessionManager.extractUnauthorizedMessage(e.response?.data)
+            : _errorMessage(
+                e.response?.data,
+                'Gagal menyelesaikan pemakaian ruangan',
+              ),
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Gagal menyelesaikan pemakaian ruangan: $e',
+      };
     }
   }
 
