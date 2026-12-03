@@ -236,6 +236,81 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
     );
   }
 
+  Future<void> _handleQuickFinishBooking(TicketModel ticket) async {
+    final noteController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Selesaikan Ruangan?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Ruangan ${ticket.bookingNamaAset ?? ''} akan ditandai selesai sekarang dan statusnya di Live Monitor langsung kembali Tersedia.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: noteController,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: 'Catatan (Opsional)',
+                hintText: 'Misal: Rapat selesai lebih cepat',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Ya, Selesaikan'),
+          ),
+        ],
+      ),
+    );
+    final note = noteController.text.trim();
+    noteController.dispose();
+
+    if (confirmed != true || !mounted) return;
+
+    final res = await _ticketService.finishBookingEarly(
+      ticket.id,
+      catatan: note.isEmpty ? null : note,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor:
+            res['success'] == true ? AppTheme.success : AppTheme.danger,
+        content: Text(
+          res['message']?.toString() ??
+              (res['success'] == true
+                  ? 'Pemakaian ruangan berhasil diselesaikan'
+                  : 'Gagal menyelesaikan pemakaian ruangan'),
+        ),
+      ),
+    );
+    if (res['success'] == true) {
+      await CacheService.removeByPrefix('ticket_');
+      ref.read(adminTicketProvider.notifier).refresh();
+      ref.read(monitorProvider.notifier).refresh();
+    }
+  }
+
   Widget _buildTabButton({
     required String tabKey,
     required String activeTab,
@@ -316,6 +391,7 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
     final notifier = ref.read(adminTicketProvider.notifier);
     final canViewLoans = notifier.canViewEquipmentLoans;
     final isLoanManager = notifier.isEquipmentLoanManager;
+    final isPersonalFacilityTab = notifier.isPersonalFacilityTab;
     final myPendingReturnCount = notifier.myPendingReturnCount;
     final effectiveTab = (!canViewLoans && _activeTab == 'peminjaman_alat')
         ? 'masuk'
@@ -359,7 +435,9 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                       tabKey: 'peminjaman_alat',
                       activeTab: effectiveTab,
                       icon: Icons.inventory_2_outlined,
-                      label: 'Pinjam Alat',
+                      label: isPersonalFacilityTab
+                          ? 'Pinjam & Fasilitas'
+                          : 'Pinjam Alat',
                       badgeCount: notifier.peminjamanAlatCount,
                     ),
                 ],
@@ -411,9 +489,16 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                     children: _loanStageFilters.map((stage) {
                       final isSelected = notifier.loanStage == stage.key;
                       final stageCount = notifier.loanStageCounts[stage.key];
-                      final label = stageCount != null
-                          ? '${stage.label} ($stageCount)'
+                      final stageTitle = isPersonalFacilityTab
+                          ? (stage.key == 'aktif'
+                              ? 'Aktif'
+                              : (stage.key == 'dikembalikan'
+                                  ? 'Selesai / Kembali'
+                                  : stage.label))
                           : stage.label;
+                      final label = stageCount != null
+                          ? '$stageTitle ($stageCount)'
+                          : stageTitle;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: FilterChip(
@@ -516,15 +601,17 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFBFDBFE)),
               ),
-              child: const Row(
+              child: Row(
                 children: [
-                  Icon(Icons.inventory_2_outlined,
+                  const Icon(Icons.inventory_2_outlined,
                       size: 16, color: Color(0xFF1D4ED8)),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Menampilkan alat yang Anda pinjam',
-                      style: TextStyle(
+                      isPersonalFacilityTab
+                          ? 'Menampilkan alat yang Anda pinjam serta peminjaman ruangan/kendaraan (Live Monitor) yang Anda ajukan'
+                          : 'Menampilkan alat yang Anda pinjam',
+                      style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF1E40AF),
@@ -567,7 +654,9 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                                   effectiveTab == 'saya_ajukan'
                                       ? 'Belum ada tiket yang Anda ajukan'
                                       : (isLoanTab
-                                          ? 'Belum ada tiket peminjaman alat pada tahap ini'
+                                          ? (isPersonalFacilityTab
+                                              ? 'Belum ada peminjaman alat atau fasilitas'
+                                              : 'Belum ada tiket peminjaman alat pada tahap ini')
                                           : 'Belum ada tiket di unit ini'),
                                   style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
                                 ),
@@ -595,23 +684,32 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                         );
                       }
                       final ticket = filteredTickets[index];
+                      final isLoanItem = ticket.isEquipmentLoan;
+                      final showLoanDetails = isLoanTab && isLoanItem;
+                      final showFacilityDetails = ticket.hasBooking &&
+                          (!isLoanItem || ticket.canFinishBookingEarly);
                       return TicketCard(
                         ticket: ticket,
-                        showLoanDetails: isLoanTab,
-                        showPersonalLoanBadge: isLoanTab,
-                        onQuickHandover: isLoanTab && ticket.canSerahkan
+                        showLoanDetails: showLoanDetails,
+                        showFacilityDetails: showFacilityDetails,
+                        showPersonalLoanBadge: isLoanTab && isLoanItem,
+                        onQuickHandover: showLoanDetails && ticket.canSerahkan
                             ? () => _handleQuickHandover(ticket)
                             : null,
-                        onQuickReturn: isLoanTab && ticket.canKembalikan
+                        onQuickReturn: showLoanDetails && ticket.canKembalikan
                             ? () => _handleQuickReturn(ticket)
                             : null,
-                        onQuickReportReturn: isLoanTab &&
+                        onQuickReportReturn: showLoanDetails &&
                                 ticket.canLaporKembali &&
                                 ticket.isSudahDiserahkan
                             ? () => _handleQuickReportReturn(ticket)
                             : null,
+                        onQuickFinishBooking: ticket.canFinishBookingEarly
+                            ? () => _handleQuickFinishBooking(ticket)
+                            : null,
                         onTap: () {
-                          if (effectiveTab == 'saya_ajukan') {
+                          if (effectiveTab == 'saya_ajukan' ||
+                              (isLoanTab && isPersonalFacilityTab)) {
                             context.push('/tickets/user/detail', extra: ticket);
                           } else {
                             context.push('/tickets/admin/detail', extra: ticket);

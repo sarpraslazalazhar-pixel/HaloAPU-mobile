@@ -1736,7 +1736,9 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
   }
 
   Widget _buildBookingActionCard() {
-    if (!_currentTicket.hasBooking || _currentTicket.isEquipmentLoan) {
+    if (!_currentTicket.hasBooking ||
+        (_currentTicket.isEquipmentLoan &&
+            !_currentTicket.canFinishBookingEarly)) {
       return const SizedBox.shrink();
     }
     return Container(

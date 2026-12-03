@@ -14,6 +14,7 @@ class AdminTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
   String _currentTab = 'masuk'; // 'masuk', 'saya_ajukan', atau 'peminjaman_alat'
   bool _canViewEquipmentLoans = true;
   bool _isEquipmentLoanManager = false;
+  bool _isPersonalFacilityTab = false;
   int _peminjamanAlatCount = 0;
   int _myPendingReturnCount = 0;
   String _loanStage = 'aktif';
@@ -28,6 +29,7 @@ class AdminTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
   String get currentTab => _currentTab;
   bool get canViewEquipmentLoans => _canViewEquipmentLoans;
   bool get isEquipmentLoanManager => _isEquipmentLoanManager;
+  bool get isPersonalFacilityTab => _isPersonalFacilityTab;
   int get peminjamanAlatCount => _peminjamanAlatCount;
   int get myPendingReturnCount => _myPendingReturnCount;
   String get loanStage => _loanStage;
@@ -128,6 +130,9 @@ class AdminTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
       }
       if (meta.containsKey('is_equipment_loan_manager')) {
         _isEquipmentLoanManager = meta['is_equipment_loan_manager'] == true;
+      }
+      if (meta.containsKey('is_personal_facility_tab')) {
+        _isPersonalFacilityTab = meta['is_personal_facility_tab'] == true;
       }
       if (meta.containsKey('peminjaman_alat_count')) {
         _peminjamanAlatCount =

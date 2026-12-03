@@ -2826,7 +2826,8 @@ class _AdminTicketDetailScreenState
   }
 
   Widget _buildBookingActionCard() {
-    if (!_ticket.hasBooking || _ticket.isEquipmentLoan) {
+    if (!_ticket.hasBooking ||
+        (_ticket.isEquipmentLoan && !_ticket.canFinishBookingEarly)) {
       return const SizedBox.shrink();
     }
     if (!_ticket.canFinishBookingEarly) {

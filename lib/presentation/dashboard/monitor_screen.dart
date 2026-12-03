@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
+import 'package:halo_apu_mobile/core/services/ticket_service.dart';
+import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/domain/models/monitor_asset_model.dart';
 import 'package:halo_apu_mobile/domain/models/monitor_calendar_model.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
@@ -161,7 +164,17 @@ class _AssetListView extends ConsumerWidget {
                   ),
                   ...typeAssets.map((asset) => EntranceAnimation(
                         delay: Duration(milliseconds: 100 * index + 50),
-                        child: _AssetCard(asset: asset),
+                        child: _AssetCard(
+                          asset: asset,
+                          onFinishBooking:
+                              (asset.canFinishEarly && asset.ticketId != null)
+                                  ? () => _handleFinishBookingEarly(
+                                        context,
+                                        ref,
+                                        asset,
+                                      )
+                                  : null,
+                        ),
                       )),
                 ],
               );
@@ -185,11 +198,93 @@ class _AssetListView extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _handleFinishBookingEarly(
+    BuildContext context,
+    WidgetRef ref,
+    MonitorAssetModel asset,
+  ) async {
+    final ticketId = asset.ticketId;
+    if (ticketId == null) return;
+
+    final noteController = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text('Selesaikan Ruangan?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Ruangan ${asset.namaAset} akan ditandai selesai sekarang dan statusnya di Live Monitor langsung kembali Tersedia.',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: noteController,
+              maxLines: 2,
+              decoration: InputDecoration(
+                labelText: 'Catatan (Opsional)',
+                hintText: 'Misal: Rapat selesai lebih cepat',
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF059669),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Ya, Selesaikan'),
+          ),
+        ],
+      ),
+    );
+    final note = noteController.text.trim();
+    noteController.dispose();
+
+    if (confirmed != true || !context.mounted) return;
+
+    final res = await TicketService().finishBookingEarly(
+      ticketId.toString(),
+      catatan: note.isEmpty ? null : note,
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor:
+            res['success'] == true ? AppTheme.success : AppTheme.danger,
+        content: Text(
+          res['message']?.toString() ??
+              (res['success'] == true
+                  ? 'Pemakaian ruangan berhasil diselesaikan'
+                  : 'Gagal menyelesaikan pemakaian ruangan'),
+        ),
+      ),
+    );
+    if (res['success'] == true) {
+      await CacheService.removeByPrefix('ticket_');
+      ref.read(monitorProvider.notifier).refresh();
+    }
+  }
 }
 
 class _AssetCard extends StatelessWidget {
   final MonitorAssetModel asset;
-  const _AssetCard({required this.asset});
+  final VoidCallback? onFinishBooking;
+  const _AssetCard({required this.asset, this.onFinishBooking});
 
   @override
   Widget build(BuildContext context) {
@@ -324,7 +419,30 @@ class _AssetCard extends StatelessWidget {
                   ),
                 ],
               ),
-            ]
+            ],
+            if (onFinishBooking != null) ...[
+              const SizedBox(height: 14),
+              SizedBox(
+                width: double.infinity,
+                height: 38,
+                child: ElevatedButton.icon(
+                  onPressed: onFinishBooking,
+                  icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
+                  label: const Text(
+                    'Selesaikan Ruangan',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF059669),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

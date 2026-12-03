@@ -291,13 +291,7 @@ TicketReply _$TicketReplyFromJson(Map<String, dynamic> json) => TicketReply(
 
 extension TicketModelX on TicketModel {
   String? get priority => parsedFormData?['priority']?.toString();
-  bool get isPengembalianAlat =>
-      parsedFormData?['wajib_kembali'] == true ||
-      parsedFormData?['status_peminjaman'] != null ||
-      parsedFormData?['diserahkan_at'] != null ||
-      category.toLowerCase().contains('peminjaman') ||
-      title.toLowerCase().contains('peminjaman') ||
-      parsedFormData?['dikembalikan_at'] != null;
+  bool get isPengembalianAlat => isEquipmentLoan;
   bool get isKendaraan {
     final cat = category.toLowerCase();
     final tit = title.toLowerCase();
@@ -442,8 +436,30 @@ extension TicketModelX on TicketModel {
   bool get canSerahkan => parsedFormData?['can_serahkan'] == true;
   bool get canLaporKembali => parsedFormData?['can_lapor_kembali'] == true;
   bool get canKembalikan => parsedFormData?['can_kembalikan'] == true;
-  bool get isEquipmentLoan =>
-      parsedFormData?['is_equipment_loan'] == true || isPengembalianAlat;
+  bool get isEquipmentLoan {
+    // Gunakan flag eksplisit backend jika tersedia agar layanan booking
+    // (mis. "Peminjaman Ruangan") tidak salah dikira peminjaman alat.
+    final explicitLoan = parsedFormData?['is_equipment_loan'];
+    if (explicitLoan is bool) return explicitLoan;
+
+    if ((bookingTipe ?? '').toLowerCase().contains('ruang')) {
+      return false;
+    }
+
+    final hasLoanSignal = parsedFormData?['wajib_kembali'] == true ||
+        parsedFormData?['status_peminjaman'] != null ||
+        parsedFormData?['diserahkan_at'] != null ||
+        parsedFormData?['dikembalikan_at'] != null;
+    if (hasLoanSignal) return true;
+
+    if (hasBooking) return false;
+
+    final cat = category.toLowerCase();
+    final tit = title.toLowerCase();
+    return cat.contains('peminjaman alat') ||
+        tit.contains('peminjaman alat') ||
+        cat.contains('alat');
+  }
   bool get hasBooking =>
       parsedFormData?['has_booking'] == true || bookingId != null;
   int? get bookingId {

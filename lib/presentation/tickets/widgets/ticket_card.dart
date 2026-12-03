@@ -345,9 +345,9 @@ class TicketCard extends StatelessWidget {
                   _buildLoanSummarySection(),
                 ],
 
-                if (showFacilityDetails &&
-                    !ticket.isEquipmentLoan &&
-                    ticket.hasBooking) ...[
+                if ((showFacilityDetails || onQuickFinishBooking != null) &&
+                    ticket.hasBooking &&
+                    (!ticket.isEquipmentLoan || ticket.canFinishBookingEarly)) ...[
                   const SizedBox(height: 10),
                   _buildBookingSummarySection(),
                 ],

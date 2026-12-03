@@ -271,4 +271,49 @@ void main() {
     expect(formData.files.length, 1);
     expect(formData.files.first.key, 'lampiran[]');
   });
+
+  test('finishBookingEarly mengirim POST /tickets/{id}/finish-booking dengan catatan opsional', () async {
+    late _FakeAdapter captured;
+    final service = _serviceReturning(
+      200,
+      '{"success":true,"message":"Pemakaian ruangan berhasil diselesaikan","data":{"id":"160-864-5"}}',
+      'application/json',
+      onAdapterCreated: (a) => captured = a,
+    );
+
+    final res = await service.finishBookingEarly(
+      '160-864-5',
+      catatan: '  Rapat selesai lebih awal  ',
+    );
+
+    expect(res['success'], isTrue);
+    expect(captured.lastOptions?.method, 'POST');
+    expect(captured.lastOptions?.path, '/tickets/1608645/finish-booking');
+    expect(captured.lastOptions?.data, {'catatan': 'Rapat selesai lebih awal'});
+  });
+
+  test('finishBookingEarly menangani error 403 dan 422 dari server', () async {
+    final service403 = _serviceReturning(
+      403,
+      '{"message":"Kamu tidak memiliki hak akses untuk menyelesaikan booking ruangan ini."}',
+      'application/json',
+    );
+    final res403 = await service403.finishBookingEarly('10');
+    expect(res403['success'], isFalse);
+    expect(res403['statusCode'], 403);
+    expect(
+      res403['message'],
+      'Kamu tidak memiliki hak akses untuk menyelesaikan booking ruangan ini.',
+    );
+
+    final service422 = _serviceReturning(
+      422,
+      '{"message":"Jadwal pemakaian ruangan ini sudah berakhir."}',
+      'application/json',
+    );
+    final res422 = await service422.finishBookingEarly('10');
+    expect(res422['success'], isFalse);
+    expect(res422['statusCode'], 422);
+    expect(res422['message'], 'Jadwal pemakaian ruangan ini sudah berakhir.');
+  });
 }

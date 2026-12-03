@@ -143,4 +143,84 @@ void main() {
     expect(TicketModel.formatKondisiLabel('rusak'), 'Rusak');
     expect(TicketModel.formatKondisiLabel(null), 'Bagus (Baik)');
   });
+
+  test('room booking named Peminjaman Ruangan is not misclassified as equipment loan', () {
+    final ticket = TicketModel.safeFromJson({
+      'id': '2026-001',
+      'title': 'Peminjaman Ruangan Rapat Lantai 2',
+      'category': 'Peminjaman Ruangan',
+      'status': 'on_proses',
+      'createdAt': '2026-12-03T08:00:00Z',
+      'requesterName': 'Siti Pemohon',
+      'description': jsonEncode({
+        'Ruangan': 'Ruang Rapat A',
+        'Keperluan': 'Koordinasi',
+      }),
+      'wajib_kembali': false,
+      'is_equipment_loan': false,
+      'has_booking': true,
+      'booking_id': 77,
+      'booking_nama_aset': 'Ruang Rapat A',
+      'booking_tipe': 'Ruangan',
+      'booking_status': 'on_proses',
+      'booking_status_label': 'Sedang Dipakai',
+      'booking_waktu': '03 Des 2026, 09:00 - 12:00',
+      'can_finish_booking_early': true,
+    });
+
+    expect(ticket.isEquipmentLoan, isFalse);
+    expect(ticket.isPengembalianAlat, isFalse);
+    expect(ticket.hasBooking, isTrue);
+    expect(ticket.canFinishBookingEarly, isTrue);
+    expect(ticket.bookingNamaAset, 'Ruang Rapat A');
+
+    final summaryKeys = ticket.summaryItems.map((e) => e.key.toLowerCase()).toList();
+    expect(summaryKeys, containsAll(['ruangan', 'keperluan']));
+    expect(summaryKeys.length, 2);
+  });
+
+  test('fallback loan classification handles omitted is_equipment_loan and vehicles safely', () {
+    final roomFallback = TicketModel.safeFromJson({
+      'id': '2026-002',
+      'title': 'Peminjaman Ruang Auditorium',
+      'category': 'Peminjaman Ruangan',
+      'status': 'solve',
+      'createdAt': '2026-12-03T08:00:00Z',
+      'requesterName': 'Andi',
+      'has_booking': true,
+      'booking_id': 88,
+      'booking_tipe': 'Ruangan',
+      'can_finish_booking_early': true,
+    });
+    expect(roomFallback.isEquipmentLoan, isFalse);
+    expect(roomFallback.isPengembalianAlat, isFalse);
+
+    final vehicleExplicitFalse = TicketModel.safeFromJson({
+      'id': '2026-003',
+      'title': 'Peminjaman Kendaraan Operasional',
+      'category': 'Peminjaman Kendaraan',
+      'status': 'solve',
+      'createdAt': '2026-12-03T08:00:00Z',
+      'requesterName': 'Andi',
+      'wajib_kembali': true,
+      'is_equipment_loan': false,
+      'has_booking': true,
+      'booking_id': 89,
+      'booking_tipe': 'Kendaraan',
+      'can_finish_booking_early': false,
+    });
+    expect(vehicleExplicitFalse.isEquipmentLoan, isFalse);
+    expect(vehicleExplicitFalse.isPengembalianAlat, isFalse);
+
+    final legacyLoanFallback = TicketModel.safeFromJson({
+      'id': '2026-004',
+      'title': 'Permintaan Proyektor',
+      'category': 'Peminjaman Alat',
+      'status': 'solve',
+      'createdAt': '2026-12-03T08:00:00Z',
+      'requesterName': 'Andi',
+    });
+    expect(legacyLoanFallback.isEquipmentLoan, isTrue);
+    expect(legacyLoanFallback.isPengembalianAlat, isTrue);
+  });
 }
