@@ -13,8 +13,12 @@ import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_avatar.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_permission_dialog.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_update_dialog.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
+import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
+import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
+import 'package:halo_apu_mobile/presentation/widgets/offline_banner.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/widgets/ibadah_hub_card.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/widgets/pending_rating_section.dart';
@@ -34,7 +38,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchDashboardData();
+    _hydrateCacheAndFetch();
     ref.read(csatProvider.notifier).fetchPendingCsat();
     PushNotificationService.startRealtimePoller();
     PushNotificationService.onNotificationReceived = () {
@@ -51,6 +55,21 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     });
   }
 
+  Future<void> _hydrateCacheAndFetch() async {
+    final cached = await _dashboardRepo.getCachedDashboardData();
+    if (cached != null && mounted && _dashboardData == null) {
+      setState(() {
+        _dashboardData = cached;
+        _isLoading = false;
+      });
+    }
+    await _fetchDashboardData();
+    if (NetworkStatus.isOnline &&
+        CacheService.get(CacheService.servicesKey()) == null) {
+      TicketService().getServices();
+    }
+  }
+
   Future<void> _fetchDashboardData({bool isRefresh = false}) async {
     if (!mounted) return;
     if (_dashboardData == null) {
@@ -64,7 +83,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       ref.read(notificationProvider.notifier).refresh();
       ref.read(csatProvider.notifier).fetchPendingCsat();
     }
-    final result = await _dashboardRepo.getDashboardData();
+    final result = await _dashboardRepo.getDashboardData(forceRefresh: isRefresh);
     if (mounted) {
       setState(() {
         _isLoading = false;
@@ -81,6 +100,12 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        _fetchDashboardData(isRefresh: true);
+      }
+    });
+    final isOnline = ref.watch(connectivityProvider);
     final unreadCount = ref
             .watch(notificationProvider)
             .value
@@ -114,24 +139,30 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
           ),
           SafeArea(
             bottom: false,
-            child: RefreshIndicator(
-              onRefresh: () => _fetchDashboardData(isRefresh: true),
-              color: AppTheme.oceanWater,
-              displacement: 40,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 110),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    EntranceAnimation(
-                      child: _AdminHeader(
-                        unreadCount: unreadCount,
-                        profile: adminProfile,
-                      ),
-                    ),
+            child: Column(
+              children: [
+                OfflineBanner(
+                  onRetry: () => _fetchDashboardData(isRefresh: true),
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () => _fetchDashboardData(isRefresh: true),
+                    color: AppTheme.oceanWater,
+                    displacement: 40,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.only(bottom: 110),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          EntranceAnimation(
+                            child: _AdminHeader(
+                              unreadCount: unreadCount,
+                              profile: adminProfile,
+                            ),
+                          ),
 
-                    if (isOffline)
+                          if (isOffline && isOnline)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                         child: Container(
@@ -218,6 +249,9 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    ),
         ],
       ),
       extendBody: true,

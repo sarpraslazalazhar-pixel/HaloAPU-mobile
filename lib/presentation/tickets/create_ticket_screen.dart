@@ -82,12 +82,13 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   }
 
   void _loadDraft() {
+    if (!Hive.isBoxOpen('ticket_drafts')) return;
     final box = Hive.box('ticket_drafts');
     if (box.isNotEmpty) {
       setState(() {
         _selectedUnitIndex = box.get('selectedUnitIndex');
         _selectedSubUnitIndex = box.get('selectedSubUnitIndex');
-        
+
         final draftForm = box.get('formData');
         if (draftForm != null) {
           final Map<String, dynamic> mapped = Map<String, dynamic>.from(draftForm);
@@ -105,10 +106,14 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
           });
         }
       });
-      
-      if (_selectedUnitIndex != null && _selectedSubUnitIndex != null && _units.isNotEmpty) {
-        final subUnit = _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!];
-        _loadFormFields(subUnit['id']);
+
+      if (_selectedUnitIndex != null &&
+          _selectedSubUnitIndex != null &&
+          _selectedUnitIndex! < _units.length) {
+        final subUnits = _units[_selectedUnitIndex!]['sub_units'] as List;
+        if (_selectedSubUnitIndex! < subUnits.length) {
+          _loadFormFields(subUnits[_selectedSubUnitIndex!]['id'], preserveFormData: true);
+        }
       }
     }
   }
@@ -116,13 +121,13 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   void _saveDraft() {
     _draftDebounce?.cancel();
     _draftDebounce = Timer(const Duration(milliseconds: 350), () {
-      if (!mounted) return;
+      if (!mounted || !Hive.isBoxOpen('ticket_drafts')) return;
       try {
         final box = Hive.box('ticket_drafts');
         box.put('selectedUnitIndex', _selectedUnitIndex);
         box.put('selectedSubUnitIndex', _selectedSubUnitIndex);
         box.put('formData', _formData);
-        
+
         // Save file paths
         final Map<String, List<String>> filePaths = {};
         _attachmentFiles.forEach((key, files) {
@@ -133,77 +138,112 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     });
   }
 
-  Future<void> _loadServices() async {
-    final result = await _ticketService.getServices();
+  List<Map<String, dynamic>> _mapUnitsPayload(List<dynamic> data) {
+    return data.map<Map<String, dynamic>>((u) => {
+      'id': u['id'],
+      'nama': u['nama'] ?? u['nama_unit'] ?? 'Unit',
+      'deskripsi': u['deskripsi'] ?? '',
+      'sub_units': (u['sub_units'] as List<dynamic>?)?.map<Map<String, dynamic>>((s) {
+        final Map<String, dynamic> sMap = Map<String, dynamic>.from(s as Map);
+        return {
+          ...sMap,
+          'id': s['id'],
+          'nama_layanan': s['nama_layanan'] ?? 'Layanan',
+          'deskripsi': s['deskripsi'] ?? '',
+          'is_monitored': s['is_monitored'] == true || s['is_monitored'] == 1 || s['is_monitored'] == '1',
+          'monitor_kategori': s['monitor_kategori']?.toString(),
+          'monitor_asset_field_id': s['monitor_asset_field_id']?.toString(),
+          'monitor_date_field_id': s['monitor_date_field_id']?.toString(),
+          'monitor_end_date_field_id': s['monitor_end_date_field_id']?.toString(),
+          'monitor_start_field_id': s['monitor_start_field_id']?.toString(),
+          'monitor_end_field_id': s['monitor_end_field_id']?.toString(),
+        };
+      }).toList() ?? [],
+    }).toList();
+  }
+
+  void _applyRawFormFields(List<dynamic> data) {
+    final List<Map<String, dynamic>> rawFormFields = [];
+    final List<Map<String, dynamic>> uploads = [];
+    for (var field in data) {
+      final Map<String, dynamic> mapped = {
+        'id': field['id'].toString(),
+        'label': field['label'] ?? '',
+        'type': field['tipe_field'] ?? 'teks_pendek',
+        'required': field['wajib'] == true || field['wajib'] == 1,
+        'options': field['opsi'] is List
+            ? (field['opsi'] as List).map((e) => e.toString()).toList()
+            : <String>[],
+        'parent_field_id': field['parent_field_id']?.toString(),
+        'trigger_value': field['trigger_value'],
+      };
+
+      if (mapped['type'] == 'upload_gambar' || mapped['type'] == 'upload_file') {
+        uploads.add(mapped);
+      } else {
+        rawFormFields.add(mapped);
+      }
+    }
+    _uploadFields = uploads;
+    _formFields = DynamicFormHelper.orderFieldsTree(rawFormFields);
+  }
+
+  Future<void> _loadServices({bool forceRefresh = false}) async {
+    final cached = CacheService.getWithMeta(CacheService.servicesKey());
+    if (cached != null && cached.data is List && mounted) {
+      setState(() {
+        _units = _mapUnitsPayload(cached.data as List<dynamic>);
+        _isLoadingUnits = false;
+      });
+    }
+
+    if (cached != null && cached.isFresh && !forceRefresh) {
+      return;
+    }
+
+    final result = await _ticketService.getServices(forceRefresh: forceRefresh);
     if (mounted) {
       setState(() {
         _isLoadingUnits = false;
-        if (result['success']) {
-          final List<dynamic> data = result['data'];
-          _units = data.map<Map<String, dynamic>>((u) => {
-            'id': u['id'],
-            'nama': u['nama'] ?? u['nama_unit'] ?? 'Unit',
-            'deskripsi': u['deskripsi'] ?? '',
-            'sub_units': (u['sub_units'] as List<dynamic>?)?.map<Map<String, dynamic>>((s) {
-              final Map<String, dynamic> sMap = Map<String, dynamic>.from(s as Map);
-              return {
-                ...sMap,
-                'id': s['id'],
-                'nama_layanan': s['nama_layanan'] ?? 'Layanan',
-                'deskripsi': s['deskripsi'] ?? '',
-                'is_monitored': s['is_monitored'] == true || s['is_monitored'] == 1 || s['is_monitored'] == '1',
-                'monitor_kategori': s['monitor_kategori']?.toString(),
-                'monitor_asset_field_id': s['monitor_asset_field_id']?.toString(),
-                'monitor_date_field_id': s['monitor_date_field_id']?.toString(),
-                'monitor_end_date_field_id': s['monitor_end_date_field_id']?.toString(),
-                'monitor_start_field_id': s['monitor_start_field_id']?.toString(),
-                'monitor_end_field_id': s['monitor_end_field_id']?.toString(),
-              };
-            }).toList() ?? [],
-          }).toList();
+        if (result['success'] == true && result['data'] is List) {
+          _units = _mapUnitsPayload(result['data'] as List<dynamic>);
         }
       });
     }
   }
 
-  Future<void> _loadFormFields(int subUnitId) async {
+  Future<void> _loadFormFields(
+    int subUnitId, {
+    bool preserveFormData = false,
+  }) async {
+    final cached = CacheService.getWithMeta(CacheService.formFieldsKey(subUnitId));
     setState(() {
-      _isLoadingFields = true;
-      _formFields = [];
-      _uploadFields = [];
-      _formData.clear();
-      _attachmentFiles.clear();
-      _hasScheduleConflict = false;
-      _scheduleConflictMessage = null;
+      if (!preserveFormData) {
+        _formFields = [];
+        _uploadFields = [];
+        _formData.clear();
+        _attachmentFiles.clear();
+        _hasScheduleConflict = false;
+        _scheduleConflictMessage = null;
+      }
+      if (cached != null && cached.data is List) {
+        _applyRawFormFields(cached.data as List<dynamic>);
+        _isLoadingFields = false;
+      } else {
+        _isLoadingFields = true;
+      }
     });
+
+    if (cached != null && cached.isFresh) {
+      return;
+    }
 
     final result = await _ticketService.getFormFields(subUnitId);
     if (mounted) {
       setState(() {
         _isLoadingFields = false;
-        if (result['success']) {
-          final List<dynamic> data = result['data'];
-          final List<Map<String, dynamic>> rawFormFields = [];
-          for (var field in data) {
-            final Map<String, dynamic> mapped = {
-              'id': field['id'].toString(),
-              'label': field['label'] ?? '',
-              'type': field['tipe_field'] ?? 'teks_pendek',
-              'required': field['wajib'] == true || field['wajib'] == 1,
-              'options': field['opsi'] is List
-                  ? (field['opsi'] as List).map((e) => e.toString()).toList()
-                  : <String>[],
-              'parent_field_id': field['parent_field_id']?.toString(),
-              'trigger_value': field['trigger_value'],
-            };
-
-            if (mapped['type'] == 'upload_gambar' || mapped['type'] == 'upload_file') {
-              _uploadFields.add(mapped);
-            } else {
-              rawFormFields.add(mapped);
-            }
-          }
-          _formFields = DynamicFormHelper.orderFieldsTree(rawFormFields);
+        if (result['success'] == true && result['data'] is List) {
+          _applyRawFormFields(result['data'] as List<dynamic>);
         }
       });
     }
@@ -346,7 +386,9 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         ref.invalidate(dashboardRepositoryProvider);
 
         if (mounted) {
-          Hive.box('ticket_drafts').clear();
+          if (Hive.isBoxOpen('ticket_drafts')) {
+            Hive.box('ticket_drafts').clear();
+          }
           await showTicketSuccessDialog(context);
           if (mounted) {
             context.pop(); // close screen
@@ -354,7 +396,8 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         }
       } else {
         final message = result['message']?.toString() ?? 'Gagal membuat tiket';
-        final isNetworkError = message.contains('Koneksi') ||
+        final isNetworkError = result['isNetworkError'] == true ||
+            message.contains('Koneksi') ||
             message.contains('jaringan') ||
             message.contains('terhubung') ||
             message.contains('Timeout') ||
@@ -420,7 +463,9 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   }
 
   void _finishToQueue() {
-    Hive.box('ticket_drafts').clear();
+    if (Hive.isBoxOpen('ticket_drafts')) {
+      Hive.box('ticket_drafts').clear();
+    }
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -703,23 +748,45 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     }
 
     if (_units.isEmpty) {
+      final isOnline = ref.read(connectivityProvider);
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.inbox_outlined, size: 64, color: Colors.grey.shade400),
-            const SizedBox(height: 16),
-            Text('Tidak ada layanan tersedia', style: TextStyle(color: Colors.grey.shade600)),
-            const SizedBox(height: 16),
-            TextButton.icon(
-              onPressed: () {
-                setState(() => _isLoadingUnits = true);
-                _loadServices();
-              },
-              icon: const Icon(Icons.refresh),
-              label: const Text('Coba Lagi'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isOnline ? Icons.inbox_outlined : Icons.wifi_off_rounded,
+                size: 64,
+                color: Colors.grey.shade400,
+              ),
+              const SizedBox(height: 16),
+              Text(
+                isOnline
+                    ? 'Tidak ada layanan tersedia'
+                    : 'Daftar layanan belum tersimpan untuk mode offline',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isOnline
+                    ? 'Tekan Muat Ulang untuk mengambil layanan terbaru.'
+                    : 'Hubungkan ke internet sejenak lalu tekan Muat Ulang agar layanan tersimpan otomatis.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade500, fontSize: 12.5),
+              ),
+              const SizedBox(height: 16),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() => _isLoadingUnits = true);
+                  _loadServices(forceRefresh: true);
+                },
+                icon: const Icon(Icons.refresh),
+                label: const Text('Muat Ulang Layanan'),
+              ),
+            ],
+          ),
         ),
       );
     }

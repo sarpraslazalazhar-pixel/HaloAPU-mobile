@@ -35,22 +35,30 @@ class CsatNotifier extends StateNotifier<CsatState> {
   }
 
   Future<void> fetchPendingCsat() async {
-    state = state.copyWith(pendingCsats: const AsyncValue.loading());
+    if (!state.pendingCsats.hasValue) {
+      state = state.copyWith(pendingCsats: const AsyncValue.loading());
+    }
     try {
       final pending = await _repository.getPendingCsat();
       state = state.copyWith(pendingCsats: AsyncValue.data(pending));
     } catch (e, stack) {
-      state = state.copyWith(pendingCsats: AsyncValue.error(e, stack));
+      if (!state.pendingCsats.hasValue) {
+        state = state.copyWith(pendingCsats: AsyncValue.error(e, stack));
+      }
     }
   }
 
   Future<void> fetchCsatHistory() async {
-    state = state.copyWith(csatHistory: const AsyncValue.loading());
+    if (!state.csatHistory.hasValue) {
+      state = state.copyWith(csatHistory: const AsyncValue.loading());
+    }
     try {
       final history = await _repository.getCsatHistory();
       state = state.copyWith(csatHistory: AsyncValue.data(history));
     } catch (e, stack) {
-      state = state.copyWith(csatHistory: AsyncValue.error(e, stack));
+      if (!state.csatHistory.hasValue) {
+        state = state.copyWith(csatHistory: AsyncValue.error(e, stack));
+      }
     }
   }
 

@@ -6,19 +6,27 @@ import 'package:halo_apu_mobile/data/repositories/monitor_repository.dart';
 class MonitorState {
   final AsyncValue<List<MonitorAssetModel>> assets;
   final AsyncValue<List<MonitorCalendarModel>> calendar;
+  final bool isOffline;
+  final DateTime? lastUpdatedAt;
 
   MonitorState({
     required this.assets,
     required this.calendar,
+    this.isOffline = false,
+    this.lastUpdatedAt,
   });
 
   MonitorState copyWith({
     AsyncValue<List<MonitorAssetModel>>? assets,
     AsyncValue<List<MonitorCalendarModel>>? calendar,
+    bool? isOffline,
+    DateTime? lastUpdatedAt,
   }) {
     return MonitorState(
       assets: assets ?? this.assets,
       calendar: calendar ?? this.calendar,
+      isOffline: isOffline ?? this.isOffline,
+      lastUpdatedAt: lastUpdatedAt ?? this.lastUpdatedAt,
     );
   }
 }
@@ -34,40 +42,92 @@ class MonitorNotifier extends StateNotifier<MonitorState> {
     loadData();
   }
 
-  Future<void> loadData() async {
+  Future<void> loadData({bool forceRefresh = false}) async {
+    final cachedAssets = _repository.getCachedAssets();
+    final cachedCalendar = _repository.getCachedCalendar();
+
+    final hasCachedAssets = cachedAssets != null;
+    final hasCachedCalendar = cachedCalendar != null;
+
     state = state.copyWith(
-      assets: const AsyncValue.loading(),
-      calendar: const AsyncValue.loading(),
+      assets: hasCachedAssets
+          ? AsyncValue.data(
+              cachedAssets.data
+                  .whereType<Map>()
+                  .map((e) => MonitorAssetModel.fromJson(Map<String, dynamic>.from(e)))
+                  .toList(),
+            )
+          : (state.assets.hasValue ? state.assets : const AsyncValue.loading()),
+      calendar: hasCachedCalendar
+          ? AsyncValue.data(
+              cachedCalendar.data
+                  .whereType<Map>()
+                  .map((e) => MonitorCalendarModel.fromJson(Map<String, dynamic>.from(e)))
+                  .toList(),
+            )
+          : (state.calendar.hasValue ? state.calendar : const AsyncValue.loading()),
+      lastUpdatedAt: cachedAssets?.cachedAt ?? cachedCalendar?.cachedAt ?? state.lastUpdatedAt,
     );
 
-    try {
-      final assetsResult = await _repository.getAssets();
-      if (assetsResult['success']) {
-        final List<dynamic> data = assetsResult['data'];
-        final assets = data.map((e) => MonitorAssetModel.fromJson(e)).toList();
-        state = state.copyWith(assets: AsyncValue.data(assets));
-      } else {
-        state = state.copyWith(assets: AsyncValue.error(assetsResult['message'], StackTrace.current));
-      }
-    } catch (e) {
-      state = state.copyWith(assets: AsyncValue.error(e.toString(), StackTrace.current));
+    final results = await Future.wait([
+      _repository.getAssets(forceRefresh: forceRefresh),
+      _repository.getCalendar(forceRefresh: forceRefresh),
+    ]);
+
+    if (!mounted) return;
+    final assetsResult = results[0];
+    final calendarResult = results[1];
+
+    AsyncValue<List<MonitorAssetModel>> nextAssets = state.assets;
+    bool assetsOffline = false;
+    DateTime? latestAt = state.lastUpdatedAt;
+
+    if (assetsResult['success'] == true && assetsResult['data'] is List) {
+      final list = (assetsResult['data'] as List)
+          .whereType<Map>()
+          .map((e) => MonitorAssetModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      nextAssets = AsyncValue.data(list);
+      assetsOffline = assetsResult['isOffline'] == true;
+      latestAt = assetsResult['cachedAt'] as DateTime? ?? latestAt;
+    } else if (!state.assets.hasValue) {
+      nextAssets = AsyncValue.error(
+        assetsResult['message'] ?? 'Gagal mengambil data aset',
+        StackTrace.current,
+      );
+    } else {
+      assetsOffline = true;
     }
 
-    try {
-      final calendarResult = await _repository.getCalendar();
-      if (calendarResult['success']) {
-        final List<dynamic> data = calendarResult['data'];
-        final calendar = data.map((e) => MonitorCalendarModel.fromJson(e)).toList();
-        state = state.copyWith(calendar: AsyncValue.data(calendar));
-      } else {
-        state = state.copyWith(calendar: AsyncValue.error(calendarResult['message'], StackTrace.current));
-      }
-    } catch (e) {
-      state = state.copyWith(calendar: AsyncValue.error(e.toString(), StackTrace.current));
+    AsyncValue<List<MonitorCalendarModel>> nextCalendar = state.calendar;
+    bool calendarOffline = false;
+
+    if (calendarResult['success'] == true && calendarResult['data'] is List) {
+      final list = (calendarResult['data'] as List)
+          .whereType<Map>()
+          .map((e) => MonitorCalendarModel.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+      nextCalendar = AsyncValue.data(list);
+      calendarOffline = calendarResult['isOffline'] == true;
+      latestAt ??= calendarResult['cachedAt'] as DateTime?;
+    } else if (!state.calendar.hasValue) {
+      nextCalendar = AsyncValue.error(
+        calendarResult['message'] ?? 'Gagal mengambil jadwal',
+        StackTrace.current,
+      );
+    } else {
+      calendarOffline = true;
     }
+
+    state = state.copyWith(
+      assets: nextAssets,
+      calendar: nextCalendar,
+      isOffline: assetsOffline || calendarOffline,
+      lastUpdatedAt: latestAt,
+    );
   }
 
-  Future<void> refresh() => loadData();
+  Future<void> refresh() => loadData(forceRefresh: true);
 }
 
 final monitorProvider = StateNotifierProvider<MonitorNotifier, MonitorState>((ref) {

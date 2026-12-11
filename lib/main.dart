@@ -77,6 +77,7 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SessionManager.instance.onInvalidateProviders = _invalidateAllProviders;
+    PendingTicketService.onQueueSynced = _handleQueueSynced;
     AppUpdateService.notificationUpdateTrigger.addListener(_handleUpdateNotificationTrigger);
   }
 
@@ -87,7 +88,15 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
     if (SessionManager.instance.onInvalidateProviders == _invalidateAllProviders) {
       SessionManager.instance.onInvalidateProviders = null;
     }
+    PendingTicketService.onQueueSynced = null;
     super.dispose();
+  }
+
+  void _handleQueueSynced(int _) {
+    if (!mounted) return;
+    ref.read(userTicketProvider.notifier).refresh();
+    ref.read(adminTicketProvider.notifier).refresh();
+    ref.invalidate(dashboardRepositoryProvider);
   }
 
   @override

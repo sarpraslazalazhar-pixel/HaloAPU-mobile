@@ -14,13 +14,32 @@ class DashboardRepository {
 
   DashboardRepository(this._apiClient);
 
-  Future<Map<String, dynamic>> getDashboardData() async {
+  Future<Map<String, dynamic>?> getCachedDashboardData() async {
+    try {
+      final cached = await SafeSecureStorage.read('dashboard_cache');
+      if (cached == null || cached.isEmpty) return null;
+      final data = jsonDecode(cached);
+      return {
+        'success': true,
+        'isOffline': false,
+        'isCached': true,
+        'stats': _parseStats(data['stats']),
+        'recentTickets': _parseTickets(data['recentTickets']),
+        'assignedToMe': _parseTickets(data['assignedToMe']),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>> getDashboardData({bool forceRefresh = false}) async {
     try {
       final response = await _apiClient.dio.get(
         '/dashboard',
         options: Options(
-          receiveTimeout: const Duration(seconds: 8),
-          sendTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 14),
+          sendTimeout: const Duration(seconds: 14),
+          extra: forceRefresh ? {'bypassOfflineGuard': true} : null,
         ),
       );
 

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_error_view.dart';
+import 'package:halo_apu_mobile/presentation/widgets/offline_banner.dart';
 import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import '../widgets/custom_bottom_nav.dart';
@@ -387,6 +389,11 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        ref.read(adminTicketProvider.notifier).refresh();
+      }
+    });
     final ticketState = ref.watch(adminTicketProvider);
     final notifier = ref.read(adminTicketProvider.notifier);
     final canViewLoans = notifier.canViewEquipmentLoans;
@@ -408,6 +415,9 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
       ),
       body: Column(
         children: [
+          OfflineBanner(
+            onRetry: () => ref.read(adminTicketProvider.notifier).refresh(),
+          ),
           // Tab Switcher: Antrean Unit vs Tiket Saya (+ Pinjam Alat bila berhak)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),

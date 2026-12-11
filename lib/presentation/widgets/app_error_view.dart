@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
+import 'package:halo_apu_mobile/data/api/network_resilience.dart';
 
 /// Tampilan error terpusat.
 ///
@@ -21,9 +22,24 @@ class AppErrorView extends StatelessWidget {
     this.fullPage = true,
   });
 
-  String get _message => kDebugMode
-      ? '$error'
-      : 'Sesi akun Anda telah berakhir atau tampilan memerlukan pembaruan. Silakan masuk kembali.';
+  bool get _isNetworkIssue => NetworkResilience.isNetworkFailure(error);
+
+  String get _title => _isNetworkIssue
+      ? 'Koneksi Terputus / Sinyal Lemah'
+      : 'Terjadi Kendala Tampilan';
+
+  IconData get _icon => _isNetworkIssue
+      ? Icons.wifi_off_rounded
+      : Icons.error_outline_rounded;
+
+  String get _message {
+    if (_isNetworkIssue) {
+      return 'Periksa koneksi internet Anda lalu tekan Muat Ulang untuk menyinkronkan data.';
+    }
+    return kDebugMode
+        ? '$error'
+        : 'Sesi akun Anda telah berakhir atau tampilan memerlukan pembaruan. Silakan masuk kembali.';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,26 +59,32 @@ class AppErrorView extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(10),
                 child: tiny
-                    ? const Icon(Icons.error_outline_rounded, color: AppTheme.danger, size: 28)
+                    ? Icon(_icon, color: AppTheme.danger, size: 28)
                     : SizedBox(
                         width: (onRetry != null || onLogin != null) ? 260 : 200,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.error_outline_rounded, color: AppTheme.danger, size: 32),
+                            Icon(
+                              _icon,
+                              color: _isNetworkIssue
+                                  ? AppTheme.warning
+                                  : AppTheme.danger,
+                              size: 32,
+                            ),
                             const SizedBox(height: 8),
-                            const Text(
-                              'Terjadi Kendala Tampilan',
+                            Text(
+                              _title,
                               textAlign: TextAlign.center,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: Color(0xFF1E293B),
                               ),
                             ),
-                            if (kDebugMode) ...[
+                            if (kDebugMode || _isNetworkIssue) ...[
                               const SizedBox(height: 4),
                               Text(
                                 _message,
@@ -144,20 +166,30 @@ class AppErrorView extends StatelessWidget {
                         shape: BoxShape.circle,
                         border: Border.all(color: const Color(0x3300B8D9)),
                       ),
-                      child: const Icon(Icons.report_gmailerrorred_rounded, size: 46, color: AppTheme.danger),
+                      child: Icon(
+                        _isNetworkIssue
+                            ? Icons.wifi_off_rounded
+                            : Icons.report_gmailerrorred_rounded,
+                        size: 46,
+                        color: _isNetworkIssue
+                            ? AppTheme.warning
+                            : AppTheme.danger,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 22),
-                  const Text(
-                    'Terjadi Kendala Tampilan',
+                  Text(
+                    _title,
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1E293B)),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Maaf, halaman ini gagal dimuat. Coba muat ulang; jika masih berlanjut, masuk kembali ke akun Anda.',
+                  Text(
+                    _isNetworkIssue
+                        ? 'Periksa koneksi internet Anda lalu tekan Muat Ulang untuk menyinkronkan data.'
+                        : 'Maaf, halaman ini gagal dimuat. Coba muat ulang; jika masih berlanjut, masuk kembali ke akun Anda.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, height: 1.5, color: AppTheme.slateGrey),
+                    style: const TextStyle(fontSize: 13, height: 1.5, color: AppTheme.slateGrey),
                   ),
                   if (kDebugMode) ...[
                     const SizedBox(height: 16),

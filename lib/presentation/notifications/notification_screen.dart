@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:halo_apu_mobile/core/config/app_flavor.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/domain/models/notification_model.dart';
 import '../tickets/providers/user_ticket_provider.dart';
 import '../tickets/providers/admin_ticket_provider.dart';
 import '../widgets/entrance_animation.dart';
+import '../widgets/offline_banner.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/pagination_footer.dart';
 import '../widgets/app_error_view.dart';
@@ -193,6 +195,11 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        ref.read(notificationProvider.notifier).refresh();
+      }
+    });
     final notifState = ref.watch(notificationProvider);
     final notifications = notifState.value ?? const <NotificationModel>[];
     final unreadCount = notifications.where((n) => !n.isRead).length;
@@ -239,28 +246,37 @@ class _NotificationScreenState extends ConsumerState<NotificationScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: notifState.when(
-        loading: () => const _NotificationShimmerList(),
-        error: (error, stack) => AppErrorView(
-          error: error,
-          fullPage: false,
-          onRetry: () => ref.read(notificationProvider.notifier).refresh(),
-          onLogin: () => SessionManager.instance.forceReLogin(),
-        ),
-        data: (list) => RefreshIndicator(
-          onRefresh: () => ref.read(notificationProvider.notifier).refresh(),
-          color: AppTheme.oceanWater,
-          child: list.isEmpty
-              ? const _EmptyNotificationState()
-              : _NotificationListView(
-                  controller: _scrollController,
-                  groups: _groupByDate(list),
-                  isLoadingMore: _isLoadingMore,
-                  hasMore: ref.read(notificationProvider.notifier).hasMore,
-                  onDelete: _deleteNotification,
-                  onTap: _openNotification,
-                ),
-        ),
+      body: Column(
+        children: [
+          OfflineBanner(
+            onRetry: () => ref.read(notificationProvider.notifier).refresh(),
+          ),
+          Expanded(
+            child: notifState.when(
+              loading: () => const _NotificationShimmerList(),
+              error: (error, stack) => AppErrorView(
+                error: error,
+                fullPage: false,
+                onRetry: () => ref.read(notificationProvider.notifier).refresh(),
+                onLogin: () => SessionManager.instance.forceReLogin(),
+              ),
+              data: (list) => RefreshIndicator(
+                onRefresh: () => ref.read(notificationProvider.notifier).refresh(),
+                color: AppTheme.oceanWater,
+                child: list.isEmpty
+                    ? const _EmptyNotificationState()
+                    : _NotificationListView(
+                        controller: _scrollController,
+                        groups: _groupByDate(list),
+                        isLoadingMore: _isLoadingMore,
+                        hasMore: ref.read(notificationProvider.notifier).hasMore,
+                        onDelete: _deleteNotification,
+                        onTap: _openNotification,
+                      ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:pretty_dio_logger/pretty_dio_logger.dart';
 import '../../core/config/api_config.dart';
 import '../../core/services/attachment_service.dart';
 import '../../core/services/session_manager.dart';
+import 'network_resilience.dart';
 
 final apiClientProvider = Provider<ApiClient>((ref) {
   return ApiClient();
@@ -17,12 +18,15 @@ class ApiClient {
   ApiClient() {
     _dio = Dio(BaseOptions(
       baseUrl: ApiConfig.baseUrl,
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 15),
+      connectTimeout: NetworkResilience.connectTimeout,
+      receiveTimeout: NetworkResilience.receiveTimeout,
+      sendTimeout: NetworkResilience.sendTimeout,
       headers: {
         'Accept': 'application/json',
       },
     ));
+
+    _dio.interceptors.add(NetworkResilience.createInterceptor(_dio));
 
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {

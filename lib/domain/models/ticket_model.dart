@@ -87,6 +87,13 @@ sealed class TicketModel with _$TicketModel {
       'booking_start_iso',
       'booking_end_iso',
       'can_finish_booking_early',
+      'booking_user_confirmation_status',
+      'booking_user_confirmation_label',
+      'booking_user_confirmation_note',
+      'booking_user_confirmed_at',
+      'booking_user_confirmed_by',
+      'can_confirm_booking_use',
+      'can_confirm_booking_cancel',
       'is_my_loan',
       'needs_my_return',
     ];
@@ -478,6 +485,20 @@ extension TicketModelX on TicketModel {
       _nonEmptyString(parsedFormData?['booking_waktu']);
   bool get canFinishBookingEarly =>
       parsedFormData?['can_finish_booking_early'] == true;
+  String? get bookingUserConfirmationStatus =>
+      _nonEmptyString(parsedFormData?['booking_user_confirmation_status']);
+  String? get bookingUserConfirmationLabel =>
+      _nonEmptyString(parsedFormData?['booking_user_confirmation_label']);
+  String? get bookingUserConfirmationNote =>
+      _nonEmptyString(parsedFormData?['booking_user_confirmation_note']);
+  String? get bookingUserConfirmedAt =>
+      _nonEmptyString(parsedFormData?['booking_user_confirmed_at']);
+  String? get bookingUserConfirmedBy =>
+      _nonEmptyString(parsedFormData?['booking_user_confirmed_by']);
+  bool get canConfirmBookingUse =>
+      parsedFormData?['can_confirm_booking_use'] == true;
+  bool get canConfirmBookingCancel =>
+      parsedFormData?['can_confirm_booking_cancel'] == true;
   bool get isMyLoan => parsedFormData?['is_my_loan'] == true;
   bool get needsMyReturn => parsedFormData?['needs_my_return'] == true;
   List<Map<String, dynamic>> get lampiranSerah =>
@@ -579,6 +600,8 @@ extension TicketModelX on TicketModel {
       'booking_start_iso',
       'booking_end_iso',
       'can_finish_booking_early',
+      'can_confirm_booking_use',
+      'can_confirm_booking_cancel',
       'is_my_loan',
       'needs_my_return',
       'deskripsi',

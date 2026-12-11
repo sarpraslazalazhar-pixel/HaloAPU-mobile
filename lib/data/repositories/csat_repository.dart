@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/services/cache_service.dart';
 import '../api/api_client.dart';
 import '../../domain/models/csat_model.dart';
 
@@ -18,15 +19,32 @@ class CsatRepository {
       final response = await _apiClient.dio.get('/ratings/pending');
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data['data'] ?? [];
-        return data.map((json) => PendingCsatModel.fromJson(json)).toList();
+        await CacheService.put(
+          CacheService.pendingCsatKey(),
+          data,
+          ttlSeconds: 300,
+        );
+        return data
+            .whereType<Map>()
+            .map((json) => PendingCsatModel.fromJson(Map<String, dynamic>.from(json)))
+            .toList();
       }
-      return [];
+      return _readCachedPending();
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) rethrow;
-      return [];
+      return _readCachedPending();
     } catch (_) {
-      return [];
+      return _readCachedPending();
     }
+  }
+
+  List<PendingCsatModel> _readCachedPending() {
+    final cached = CacheService.getStale(CacheService.pendingCsatKey());
+    if (cached is! List) return [];
+    return cached
+        .whereType<Map>()
+        .map((json) => PendingCsatModel.fromJson(Map<String, dynamic>.from(json)))
+        .toList();
   }
 
   Future<List<CsatModel>> getCsatHistory() async {
@@ -34,15 +52,32 @@ class CsatRepository {
       final response = await _apiClient.dio.get('/ratings');
       if (response.statusCode == 200) {
         final List<dynamic> data = response.data['data'] ?? [];
-        return data.map((json) => CsatModel.fromJson(json)).toList();
+        await CacheService.put(
+          CacheService.csatHistoryKey(),
+          data,
+          ttlSeconds: 300,
+        );
+        return data
+            .whereType<Map>()
+            .map((json) => CsatModel.fromJson(Map<String, dynamic>.from(json)))
+            .toList();
       }
-      return [];
+      return _readCachedHistory();
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) rethrow;
-      return [];
+      return _readCachedHistory();
     } catch (_) {
-      return [];
+      return _readCachedHistory();
     }
+  }
+
+  List<CsatModel> _readCachedHistory() {
+    final cached = CacheService.getStale(CacheService.csatHistoryKey());
+    if (cached is! List) return [];
+    return cached
+        .whereType<Map>()
+        .map((json) => CsatModel.fromJson(Map<String, dynamic>.from(json)))
+        .toList();
   }
 
   Future<bool> submitCsat(String ticketId, int rating, String? comment) async {

@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
+import 'package:halo_apu_mobile/core/utils/ticket_offline_filter.dart';
 
 class UserTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
   final TicketService _ticketService = TicketService();
@@ -91,11 +92,48 @@ class UserTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
     _loadInitial();
   }
 
-  Future<void> _loadInitial() async {
+  List<TicketModel>? _loadStaleTickets({
+    required String cacheKey,
+    required bool isFacilityTab,
+    required List<String>? activeStatuses,
+    required String? activeFacilityType,
+    required String? activeFacilityStage,
+  }) {
+    final direct = CacheService.getStale(cacheKey);
+    if (direct is List) {
+      return direct.map((json) => TicketModel.safeFromJson(json)).toList();
+    }
+
+    final hasFilterOrSearch =
+        (activeStatuses != null && activeStatuses.isNotEmpty) ||
+        (_searchQuery != null && _searchQuery!.trim().isNotEmpty);
+    if (!hasFilterOrSearch) return null;
+
+    final masterKey = CacheService.ticketListKey(
+      tab: _currentTab,
+      facilityType: activeFacilityType,
+      facilityStage: activeFacilityStage,
+      status: null,
+      search: null,
+      page: 1,
+    );
+    final masterRaw = CacheService.getStale(masterKey);
+    if (masterRaw is! List) return null;
+
+    final masterTickets =
+        masterRaw.map((json) => TicketModel.safeFromJson(json)).toList();
+    return filterTicketsLocally(
+      masterTickets,
+      statuses: isFacilityTab ? null : activeStatuses,
+      searchQuery: _searchQuery,
+    );
+  }
+
+  Future<void> _loadInitial({bool forceRefresh = false}) async {
     _currentPage = 1;
     _allTickets.clear();
 
-    // Stale-while-revalidate: tampilkan cache dulu jika tersedia
+    // Stale-while-revalidate: tampilkan cache segera (0ms), lalu segarkan di background
     final isFacilityTab = _currentTab == 'peminjaman_fasilitas';
     final activeStatuses = isFacilityTab ? null : _currentStatuses;
     final activeFacilityType = isFacilityTab ? _facilityType : null;
@@ -108,11 +146,18 @@ class UserTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
       search: _searchQuery,
       page: _currentPage,
     );
-    final cached = CacheService.get(cacheKey);
-    if (cached != null && cached is List) {
-      _allTickets = cached.map((json) => TicketModel.safeFromJson(json)).toList();
+
+    final preloaded = _loadStaleTickets(
+      cacheKey: cacheKey,
+      isFacilityTab: isFacilityTab,
+      activeStatuses: activeStatuses,
+      activeFacilityType: activeFacilityType,
+      activeFacilityStage: activeFacilityStage,
+    );
+    if (preloaded != null) {
+      _allTickets = preloaded;
       state = AsyncValue.data(_allTickets);
-    } else {
+    } else if (!state.hasValue) {
       state = const AsyncValue.loading();
     }
 
@@ -125,7 +170,9 @@ class UserTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
       facilityType: activeFacilityType,
       facilityStage: activeFacilityStage,
     );
-    if (result['success']) {
+    if (!mounted) return;
+
+    if (result['success'] == true) {
       final List<dynamic> data = result['data'];
       _allTickets = data.map((json) => TicketModel.safeFromJson(json)).toList();
 
@@ -140,7 +187,7 @@ class UserTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
 
       state = AsyncValue.data(_allTickets);
 
-      // Simpan ke cache (TTL 5 menit)
+      // Simpan ke cache (TTL segar 5 menit, retensi fallback offline 7 hari)
       await CacheService.put(cacheKey, data, ttlSeconds: 300);
     } else if (result['statusCode'] == 401) {
       _allTickets.clear();
@@ -149,17 +196,11 @@ class UserTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
         result['message'] ?? 'Sesi Anda telah berakhir. Silakan login kembali.',
         StackTrace.current,
       );
-    } else {
-      // Jika gagal (non-401) dan belum ada data, coba stale cache
-      if (_allTickets.isEmpty) {
-        final stale = CacheService.getStale(cacheKey);
-        if (stale != null && stale is List) {
-          _allTickets = stale.map((json) => TicketModel.safeFromJson(json)).toList();
-          state = AsyncValue.data(_allTickets);
-        } else {
-          state = AsyncValue.error(result['message'], StackTrace.current);
-        }
-      }
+    } else if (_allTickets.isEmpty) {
+      state = AsyncValue.error(
+        result['message'] ?? 'Gagal memuat daftar tiket.',
+        StackTrace.current,
+      );
     }
   }
 
@@ -204,12 +245,14 @@ class UserTicketNotifier extends StateNotifier<AsyncValue<List<TicketModel>>> {
         data,
         ttlSeconds: 300,
       );
+    } else {
+      _currentPage--;
     }
 
     _isLoadingMore = false;
   }
 
-  Future<void> refresh() => _loadInitial();
+  Future<void> refresh() => _loadInitial(forceRefresh: true);
 
   Future<Map<String, dynamic>> laporKembaliAlat(
     String ticketId, {

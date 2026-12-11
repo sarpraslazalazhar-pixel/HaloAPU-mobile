@@ -529,6 +529,38 @@ class TicketRepository {
     }
   }
 
+  /// Send info-only booking usage/cancellation confirmation for room or vehicle.
+  Future<TicketModel> confirmBooking(
+    String ticketId, {
+    required String confirmationType,
+    String? catatan,
+  }) async {
+    try {
+      final cleanId = ticketId.replaceAll('-', '');
+      final response = await _apiClient.dio.post(
+        '/tickets/$cleanId/confirm-booking',
+        data: {
+          'confirmation_type': confirmationType,
+          if (catatan != null && catatan.trim().isNotEmpty)
+            'catatan': catatan.trim(),
+        },
+      );
+      if (response.statusCode != 200) {
+        throw Exception(
+          response.data['message'] ?? 'Gagal mengirim informasi konfirmasi booking',
+        );
+      }
+      await CacheService.removeByPrefix('ticket_');
+      return TicketModel.safeFromJson(
+        Map<String, dynamic>.from(response.data['data'] as Map),
+      );
+    } on DioException catch (e) {
+      throw Exception(
+        e.response?.data['message'] ?? 'Gagal mengirim informasi konfirmasi booking',
+      );
+    }
+  }
+
   /// Update ticket priority (Admin).
   Future<void> updatePriority(String ticketId, String priority) async {
     try {

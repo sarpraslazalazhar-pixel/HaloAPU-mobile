@@ -17,12 +17,16 @@ import 'package:halo_apu_mobile/core/storage/secure_storage_helper.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
+import 'package:halo_apu_mobile/data/api/network_resilience.dart';
+import 'package:halo_apu_mobile/presentation/widgets/offline_banner.dart';
 import '../widgets/image_doodle_screen.dart';
 import 'widgets/ticket_status_timeline.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/edit_comment_sheet.dart';
 import 'widgets/ticket_sla_card.dart';
 import 'widgets/equipment_loan_card.dart';
+import 'widgets/booking_action_card.dart';
 import 'widgets/report_return_asset_sheet.dart';
 import 'widgets/revision_request_sheet.dart';
 import 'widgets/ticket_edit_history_banner.dart';
@@ -140,6 +144,7 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
   void _startPolling() {
     _pollingTimer?.cancel();
     _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!NetworkStatus.isOnline) return;
       if (mounted && (_tabController.index == 0 || _workHours != null) && !_isLoadingDetail && !_isSending && !_isSilentRefreshing) {
         _silentRefreshTicketDetail();
       }
@@ -269,10 +274,16 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
         await CacheService.put(cacheKey, detail, ttlSeconds: 600);
         if (!mounted) return;
         _applyDetailData(detail);
+      } else if (cached == null &&
+          result['message'] != null &&
+          !NetworkResilience.isNetworkFailure(result['message'])) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(result['message'].toString())),
+        );
       }
     } catch (e) {
       debugPrint('Gagal memuat detail tiket ${widget.ticket.id}: $e');
-      if (mounted) {
+      if (mounted && !NetworkResilience.isNetworkFailure(e)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Gagal memuat detail tiket. Coba muat ulang.')),
         );
@@ -770,6 +781,11 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        _silentRefreshTicketDetail(force: true);
+      }
+    });
     final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     final canReply = !['solve', 'selesai', 'reject', 'dibatalkan'].contains(_currentTicket.status.name.toLowerCase()) &&
         _currentTicket.status != TicketStatus.solved &&
@@ -822,9 +838,13 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
             ),
         ],
       ),
-      body: _isLoadingDetail
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.oceanWater))
-          : NestedScrollView(
+      body: Column(
+        children: [
+          OfflineBanner(onRetry: _loadTicketDetail),
+          Expanded(
+            child: _isLoadingDetail
+                ? const Center(child: CircularProgressIndicator(color: AppTheme.oceanWater))
+                : NestedScrollView(
               floatHeaderSlivers: true,
               headerSliverBuilder: (context, innerBoxIsScrolled) {
                 return [
@@ -882,6 +902,9 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
                 ],
               ),
             ),
+          ),
+        ],
+      ),
       bottomNavigationBar: _isLoadingDetail ? null : _buildBottomActionArea(context, isKeyboardOpen, canReply),
     );
   }
@@ -1736,91 +1759,48 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
   }
 
   Widget _buildBookingActionCard() {
-    if (!_currentTicket.hasBooking ||
-        (_currentTicket.isEquipmentLoan &&
-            !_currentTicket.canFinishBookingEarly)) {
-      return const SizedBox.shrink();
-    }
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFBFDBFE)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.meeting_room_outlined,
-                  size: 18, color: Color(0xFF0284C7)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  _currentTicket.bookingNamaAset ?? 'Reservasi Fasilitas',
-                  style: const TextStyle(
-                    fontWeight: FontWeight.bold,
-                    fontSize: 14,
-                    color: Color(0xFF0F172A),
-                  ),
-                ),
-              ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE0F2FE),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  _currentTicket.bookingStatusLabel ??
-                      _currentTicket.bookingStatus ??
-                      '-',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF0369A1),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (_currentTicket.bookingWaktu != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Jadwal: ${_currentTicket.bookingWaktu!}',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
-            ),
-          ],
-          if (_currentTicket.canFinishBookingEarly) ...[
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 40,
-              child: ElevatedButton.icon(
-                onPressed: _handleFinishBookingEarly,
-                icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
-                label: const Text(
-                  'Selesaikan Pemakaian Ruangan',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF059669),
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ],
+    return BookingActionCard(
+      ticket: _currentTicket,
+      showWithoutActions: true,
+      isLoading: _isActionLoading,
+      onConfirmBooking: _handleConfirmBooking,
+      onFinishEarly: _handleFinishBookingEarly,
+    );
+  }
+
+  Future<void> _handleConfirmBooking(
+    String confirmationType,
+    String? catatan,
+  ) async {
+    setState(() => _isActionLoading = true);
+    final res = await _ticketService.confirmBooking(
+      _currentTicket.id,
+      confirmationType: confirmationType,
+      catatan: catatan,
+    );
+    if (!mounted) return;
+    setState(() => _isActionLoading = false);
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor:
+            res['success'] == true ? AppTheme.success : AppTheme.danger,
+        content: Text(
+          res['message']?.toString() ??
+              (res['success'] == true
+                  ? 'Informasi konfirmasi booking berhasil dikirim'
+                  : 'Gagal mengirim informasi konfirmasi booking'),
+        ),
       ),
     );
+
+    if (res['success'] == true) {
+      await _invalidateTicketCaches();
+      await _loadTicketDetail();
+      _refreshTicketProviders();
+      ref.read(monitorProvider.notifier).refresh();
+    }
   }
 
   Future<void> _handleFinishBookingEarly() async {

@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/domain/models/rating_model.dart';
 import '../widgets/app_error_view.dart';
 import '../widgets/custom_bottom_nav.dart';
 import '../widgets/entrance_animation.dart';
+import '../widgets/offline_banner.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/animated_star_rating.dart';
 import '../widgets/pagination_footer.dart';
@@ -54,6 +56,14 @@ class _RatingHistoryScreenState extends ConsumerState<RatingHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        ref.read(csatProvider.notifier).fetchPendingCsat();
+        ref
+            .read((widget.isAdmin ? adminRatingProvider : ratingProvider).notifier)
+            .refresh();
+      }
+    });
     final ratingsState = ref.watch(
       widget.isAdmin ? adminRatingProvider : ratingProvider,
     );
@@ -70,7 +80,18 @@ class _RatingHistoryScreenState extends ConsumerState<RatingHistoryScreen> {
         backgroundColor: Colors.white,
         foregroundColor: Colors.black,
       ),
-      body: ratingsState.when(
+      body: Column(
+        children: [
+          OfflineBanner(
+            onRetry: () {
+              ref.read(csatProvider.notifier).fetchPendingCsat();
+              ref
+                  .read((widget.isAdmin ? adminRatingProvider : ratingProvider).notifier)
+                  .refresh();
+            },
+          ),
+          Expanded(
+            child: ratingsState.when(
         loading: () => const _RatingShimmerList(),
         error: (error, stack) => AppErrorView(
           error: error,
@@ -217,6 +238,9 @@ class _RatingHistoryScreenState extends ConsumerState<RatingHistoryScreen> {
                   ),
           );
         },
+      ),
+          ),
+        ],
       ),
       extendBody: true,
       bottomNavigationBar: widget.isAdmin

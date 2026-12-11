@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
@@ -288,6 +289,11 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        ref.read(userTicketProvider.notifier).refresh();
+      }
+    });
     final ticketState = ref.watch(userTicketProvider);
     final notifier = ref.read(userTicketProvider.notifier);
     final isFacilityTab = notifier.currentTab == 'peminjaman_fasilitas';
@@ -303,7 +309,9 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
       ),
       body: Column(
         children: [
-          const OfflineBanner(),
+          OfflineBanner(
+            onRetry: () => ref.read(userTicketProvider.notifier).refresh(),
+          ),
 
           // Tab Switcher: Semua Tiket vs Peminjaman & Fasilitas
           Padding(

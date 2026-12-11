@@ -25,10 +25,25 @@ class ProfileRepository {
       }
       return {'success': false, 'message': 'Gagal mengambil profil', 'statusCode': response.statusCode};
     } on DioException catch (e) {
+      final statusCode = e.response?.statusCode;
+      if (statusCode != 401) {
+        try {
+          final cachedRaw = await SafeSecureStorage.read('user_data');
+          if (cachedRaw != null && cachedRaw.isNotEmpty) {
+            final decoded = jsonDecode(cachedRaw);
+            return {
+              'success': true,
+              'data': decoded,
+              'isOffline': true,
+              'statusCode': statusCode,
+            };
+          }
+        } catch (_) {}
+      }
       final msg = e.response?.data?['message'] ?? e.error?.toString() ?? 'Kesalahan saat mengambil profil';
       return {
         'success': false,
-        'statusCode': e.response?.statusCode,
+        'statusCode': statusCode,
         'message': msg,
       };
     }

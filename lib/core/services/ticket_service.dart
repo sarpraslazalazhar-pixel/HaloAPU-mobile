@@ -6,21 +6,29 @@ import 'package:http_parser/http_parser.dart';
 import 'package:mime/mime.dart';
 import '../../domain/models/ticket_model.dart';
 import '../config/api_config.dart';
+import '../../data/api/network_resilience.dart';
+import 'cache_service.dart';
 import 'session_manager.dart';
 
 class TicketService {
   final Dio _dio;
 
-  TicketService({Dio? dio})
-      : _dio = dio ??
-            Dio(BaseOptions(
-              baseUrl: ApiConfig.baseUrl,
-              connectTimeout: const Duration(seconds: 15),
-              receiveTimeout: const Duration(seconds: 15),
-              headers: {
-                'Accept': 'application/json',
-              },
-            )) {
+  static Dio _createDefaultDio() {
+    return Dio(BaseOptions(
+      baseUrl: ApiConfig.baseUrl,
+      connectTimeout: NetworkResilience.connectTimeout,
+      receiveTimeout: NetworkResilience.receiveTimeout,
+      sendTimeout: NetworkResilience.sendTimeout,
+      headers: {
+        'Accept': 'application/json',
+      },
+    ));
+  }
+
+  TicketService({Dio? dio}) : _dio = dio ?? _createDefaultDio() {
+    if (dio == null) {
+      _dio.interceptors.add(NetworkResilience.createInterceptor(_dio));
+    }
     _dio.interceptors.add(InterceptorsWrapper(
       onRequest: (options, handler) async {
         final token = await SafeSecureStorage.read('auth_token');
@@ -104,34 +112,107 @@ class TicketService {
 
   // ============ SERVICES ============
 
-  /// Get all service categories (Units with SubUnits)
-  Future<Map<String, dynamic>> getServices() async {
+  /// Get all service categories (Units with SubUnits), dengan cache SWR offline.
+  Future<Map<String, dynamic>> getServices({bool forceRefresh = false}) async {
+    final cacheKey = CacheService.servicesKey();
+    if (!forceRefresh) {
+      final cached = CacheService.getWithMeta(cacheKey, allowStale: false);
+      if (cached != null && cached.data is List) {
+        return {'success': true, 'data': cached.data, 'isOffline': false};
+      }
+    }
+
     try {
-      final response = await _dio.get('/services');
-      return {'success': true, 'data': _body(response)['data']};
+      final response = await _dio.get(
+        '/services',
+        options: forceRefresh
+            ? Options(extra: {'bypassOfflineGuard': true})
+            : null,
+      );
+      final data = _body(response)['data'];
+      if (data != null) {
+        await CacheService.put(
+          cacheKey,
+          data,
+          ttlSeconds: 3600,
+          maxRetentionSeconds: CacheService.catalogMaxRetentionSeconds,
+        );
+      }
+      return {'success': true, 'data': data, 'isOffline': false};
     } on DioException catch (e) {
+      final statusCode = e.response?.statusCode;
+      if (statusCode != 401) {
+        final stale = CacheService.getStale(cacheKey);
+        if (stale != null) {
+          return {'success': true, 'data': stale, 'isOffline': true};
+        }
+      }
       return {
         'success': false,
-        'statusCode': e.response?.statusCode,
-        'message': e.response?.statusCode == 401
+        'statusCode': statusCode,
+        'isNetworkError': NetworkResilience.isNetworkFailure(e),
+        'message': statusCode == 401
             ? SessionManager.extractUnauthorizedMessage(e.response?.data)
-            : _errorMessage(e.response?.data, 'Gagal mengambil layanan')
+            : _errorMessage(
+                e.response?.data,
+                NetworkResilience.isNetworkFailure(e)
+                    ? NetworkResilience.offlineMessage
+                    : 'Gagal mengambil layanan',
+              ),
       };
     }
   }
 
-  /// Get form fields for a specific sub unit
-  Future<Map<String, dynamic>> getFormFields(int subUnitId) async {
+  /// Get form fields for a specific sub unit, dengan cache SWR offline.
+  Future<Map<String, dynamic>> getFormFields(
+    int subUnitId, {
+    bool forceRefresh = false,
+  }) async {
+    final cacheKey = CacheService.formFieldsKey(subUnitId);
+    if (!forceRefresh) {
+      final cached = CacheService.getWithMeta(cacheKey, allowStale: false);
+      if (cached != null && cached.data is List) {
+        return {'success': true, 'data': cached.data, 'isOffline': false};
+      }
+    }
+
     try {
-      final response = await _dio.get('/services/$subUnitId/fields');
-      return {'success': true, 'data': _body(response)['data']};
+      final response = await _dio.get(
+        '/services/$subUnitId/fields',
+        options: forceRefresh
+            ? Options(extra: {'bypassOfflineGuard': true})
+            : null,
+      );
+      final data = _body(response)['data'];
+      if (data != null) {
+        await CacheService.put(
+          cacheKey,
+          data,
+          ttlSeconds: 3600,
+          maxRetentionSeconds: CacheService.catalogMaxRetentionSeconds,
+        );
+      }
+      return {'success': true, 'data': data, 'isOffline': false};
     } on DioException catch (e) {
+      final statusCode = e.response?.statusCode;
+      if (statusCode != 401) {
+        final stale = CacheService.getStale(cacheKey);
+        if (stale != null) {
+          return {'success': true, 'data': stale, 'isOffline': true};
+        }
+      }
       return {
         'success': false,
-        'statusCode': e.response?.statusCode,
-        'message': e.response?.statusCode == 401
+        'statusCode': statusCode,
+        'isNetworkError': NetworkResilience.isNetworkFailure(e),
+        'message': statusCode == 401
             ? SessionManager.extractUnauthorizedMessage(e.response?.data)
-            : _errorMessage(e.response?.data, 'Gagal memuat form')
+            : _errorMessage(
+                e.response?.data,
+                NetworkResilience.isNetworkFailure(e)
+                    ? NetworkResilience.offlineMessage
+                    : 'Gagal memuat form',
+              ),
       };
     }
   }
@@ -176,6 +257,7 @@ class TicketService {
       return {
         'success': false,
         'statusCode': e.response?.statusCode,
+        'isNetworkError': NetworkResilience.isNetworkFailure(e),
         'message': e.response?.statusCode == 401
             ? SessionManager.extractUnauthorizedMessage(e.response?.data)
             : _errorMessage(e.response?.data, 'Gagal mengambil tiket')
@@ -200,6 +282,7 @@ class TicketService {
       return {
         'success': false,
         'statusCode': e.response?.statusCode,
+        'isNetworkError': NetworkResilience.isNetworkFailure(e),
         'message': e.response?.statusCode == 401
             ? SessionManager.extractUnauthorizedMessage(e.response?.data)
             : _errorMessage(e.response?.data, 'Gagal memuat tiket')
@@ -235,7 +318,14 @@ class TicketService {
           }
         }
 
-        final response = await _dio.post('/tickets', data: formDataObj);
+        final response = await _dio.post(
+          '/tickets',
+          data: formDataObj,
+          options: Options(
+            sendTimeout: NetworkResilience.uploadSendTimeout,
+            receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+          ),
+        );
         return {
           'success': true,
           'data': _body(response)['data'],
@@ -250,7 +340,8 @@ class TicketService {
         };
       }
     } on DioException catch (e) {
-      String message = 'Gagal membuat tiket';
+      final isNetErr = NetworkResilience.isNetworkFailure(e);
+      String message = isNetErr ? NetworkResilience.offlineMessage : 'Gagal membuat tiket';
       final data = e.response?.data;
       if (data is Map) {
         if (data['message'] != null) {
@@ -268,11 +359,14 @@ class TicketService {
       }
       return {
         'success': false,
+        'statusCode': e.response?.statusCode,
+        'isNetworkError': isNetErr,
         'message': message,
       };
     } catch (e) {
       return {
         'success': false,
+        'isNetworkError': NetworkResilience.isNetworkFailure(e),
         'message': 'Gagal membuat tiket: $e',
       };
     }
@@ -832,6 +926,47 @@ class TicketService {
       return {
         'success': false,
         'message': 'Gagal menyelesaikan pemakaian ruangan: $e',
+      };
+    }
+  }
+
+  Future<Map<String, dynamic>> confirmBooking(
+    String id, {
+    required String confirmationType,
+    String? catatan,
+  }) async {
+    try {
+      final cleanId = id.replaceAll('-', '');
+      final response = await _dio.post(
+        '/tickets/$cleanId/confirm-booking',
+        data: {
+          'confirmation_type': confirmationType,
+          if (catatan != null && catatan.trim().isNotEmpty)
+            'catatan': catatan.trim(),
+        },
+      );
+      final body = _body(response);
+      return {
+        'success': true,
+        'data': body['data'],
+        'message': body['message'] ??
+            'Informasi konfirmasi booking berhasil dikirim ke petugas / Admin GA.',
+      };
+    } on DioException catch (e) {
+      return {
+        'success': false,
+        'statusCode': e.response?.statusCode,
+        'message': e.response?.statusCode == 401
+            ? SessionManager.extractUnauthorizedMessage(e.response?.data)
+            : _errorMessage(
+                e.response?.data,
+                'Gagal mengirim informasi konfirmasi booking',
+              ),
+      };
+    } catch (e) {
+      return {
+        'success': false,
+        'message': 'Gagal mengirim informasi konfirmasi booking: $e',
       };
     }
   }

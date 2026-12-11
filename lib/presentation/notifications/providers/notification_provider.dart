@@ -18,20 +18,36 @@ class NotificationNotifier
   bool get hasMore => _hasMore;
   bool get isLoadingMore => _isLoadingMore;
 
-  Future<void> _loadInitial() async {
-    state = const AsyncValue.loading();
+  Future<void> _loadInitial({bool forceRefresh = false}) async {
     _currentPage = 1;
-    _allNotifications.clear();
+    final cached = _repository.getCachedPage1();
+    if (cached != null && cached.isNotEmpty) {
+      _allNotifications = List<NotificationModel>.from(cached);
+      state = AsyncValue.data(_allNotifications);
+    } else if (!state.hasValue) {
+      state = const AsyncValue.loading();
+    }
 
-    final result = await _repository.getNotifications(page: _currentPage);
-    if (result['success']) {
-      _allNotifications = result['data'] as List<NotificationModel>;
+    final result = await _repository.getNotifications(
+      page: _currentPage,
+      forceRefresh: forceRefresh,
+    );
+    if (!mounted) return;
+
+    if (result['success'] == true) {
+      _allNotifications = List<NotificationModel>.from(
+        result['data'] as List<NotificationModel>,
+      );
       final meta = result['meta'];
       _hasMore = _currentPage < (meta?['last_page'] ?? 1);
-
       state = AsyncValue.data(_allNotifications);
-    } else {
-      state = AsyncValue.error(result['message'], StackTrace.current);
+    } else if (result['statusCode'] == 401 || !state.hasValue) {
+      _allNotifications.clear();
+      _hasMore = false;
+      state = AsyncValue.error(
+        result['message'] ?? 'Gagal mengambil notifikasi',
+        StackTrace.current,
+      );
     }
   }
 
@@ -41,8 +57,9 @@ class NotificationNotifier
 
     _currentPage++;
     final result = await _repository.getNotifications(page: _currentPage);
+    if (!mounted) return;
 
-    if (result['success']) {
+    if (result['success'] == true) {
       final newItems = result['data'] as List<NotificationModel>;
       _allNotifications.addAll(newItems);
 
@@ -50,12 +67,14 @@ class NotificationNotifier
       _hasMore = _currentPage < (meta?['last_page'] ?? 1);
 
       state = AsyncValue.data(_allNotifications);
+    } else {
+      _currentPage--;
     }
 
     _isLoadingMore = false;
   }
 
-  Future<void> refresh() => _loadInitial();
+  Future<void> refresh() => _loadInitial(forceRefresh: true);
 
   int get unreadCount =>
       state.value?.where((n) => !n.isRead).length ?? 0;
@@ -63,7 +82,6 @@ class NotificationNotifier
   Future<void> markAsRead(String id) async {
     if (state is! AsyncData) return;
 
-    // Optimistic UI update
     final current = List<NotificationModel>.from(state.value!);
     final index = current.indexWhere((n) => n.id == id);
 
@@ -71,8 +89,8 @@ class NotificationNotifier
       current[index] = current[index].copyWith(isRead: true);
       _allNotifications = current;
       state = AsyncValue.data(current);
+      await _repository.persistPage1Cache(current);
 
-      // Background network request
       await _repository.markAsRead(id);
     }
   }
@@ -80,24 +98,22 @@ class NotificationNotifier
   Future<void> markAllAsRead() async {
     if (state is! AsyncData) return;
 
-    // Optimistic UI update
     final current = state.value!.map((n) => n.isRead ? n : n.copyWith(isRead: true)).toList();
     _allNotifications = current;
     state = AsyncValue.data(current);
+    await _repository.persistPage1Cache(current);
 
-    // Background network request
     await _repository.markAllAsRead();
   }
 
   Future<void> remove(String id) async {
     if (state is! AsyncData) return;
 
-    // Optimistic UI update
     final current = state.value!.where((n) => n.id != id).toList();
     _allNotifications = current;
     state = AsyncValue.data(current);
+    await _repository.persistPage1Cache(current);
 
-    // Background network request
     await _repository.deleteNotification(id);
   }
 
@@ -106,6 +122,7 @@ class NotificationNotifier
     final current = [notification, ...state.value!];
     _allNotifications = current;
     state = AsyncValue.data(current);
+    _repository.persistPage1Cache(current);
   }
 }
 

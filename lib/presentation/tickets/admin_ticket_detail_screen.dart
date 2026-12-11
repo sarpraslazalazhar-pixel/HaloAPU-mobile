@@ -11,6 +11,9 @@ import 'package:halo_apu_mobile/core/utils/date_formatter.dart';
 import 'package:halo_apu_mobile/core/storage/secure_storage_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
+import 'package:halo_apu_mobile/data/api/network_resilience.dart';
+import 'package:halo_apu_mobile/presentation/widgets/offline_banner.dart';
 import '../widgets/image_doodle_screen.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
@@ -22,6 +25,7 @@ import 'widgets/chat_bubble.dart';
 import 'widgets/edit_comment_sheet.dart';
 import 'widgets/ticket_sla_card.dart';
 import 'widgets/equipment_loan_card.dart';
+import 'widgets/booking_action_card.dart';
 import 'widgets/handover_asset_sheet.dart';
 import 'widgets/report_return_asset_sheet.dart';
 import 'widgets/return_asset_sheet.dart';
@@ -111,6 +115,7 @@ class _AdminTicketDetailScreenState
   void _startPolling() {
     _pollingTimer?.cancel();
     _pollingTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (!NetworkStatus.isOnline) return;
       if (mounted && (_tabController.index == 0 || _workHours != null) && !_isLoadingDetail && !_isSending && !_isSilentRefreshing) {
         _silentRefreshTicketDetail();
       }
@@ -253,12 +258,14 @@ class _AdminTicketDetailScreenState
         await CacheService.put(cacheKey, detail, ttlSeconds: 600);
         if (!mounted) return;
         _applyDetailData(detail);
-      } else if (cached == null && result['message'] != null) {
+      } else if (cached == null &&
+          result['message'] != null &&
+          !NetworkResilience.isNetworkFailure(result['message'])) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'].toString())));
       }
     } catch (e) {
       debugPrint('Gagal memuat detail tiket ${_ticket.id}: $e');
-      if (mounted) {
+      if (mounted && !NetworkResilience.isNetworkFailure(e)) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Gagal memuat detail tiket. Coba muat ulang.')),
         );
@@ -1662,6 +1669,11 @@ class _AdminTicketDetailScreenState
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        _silentRefreshTicketDetail(force: true);
+      }
+    });
     final isKeyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
 
     return Scaffold(
@@ -1767,9 +1779,13 @@ class _AdminTicketDetailScreenState
           const SizedBox(width: 4),
         ],
       ),
-      body: _isLoadingDetail
-          ? const Center(child: CircularProgressIndicator())
-          : NestedScrollView(
+      body: Column(
+        children: [
+          OfflineBanner(onRetry: _loadTicketDetail),
+          Expanded(
+            child: _isLoadingDetail
+                ? const Center(child: CircularProgressIndicator())
+                : NestedScrollView(
               floatHeaderSlivers: true,
         headerSliverBuilder: (context, innerBoxIsScrolled) {
           return [
@@ -1833,6 +1849,9 @@ class _AdminTicketDetailScreenState
             _buildDetailTab(),
           ],
         ),
+      ),
+          ),
+        ],
       ),
       bottomNavigationBar: _buildBottomActionArea(context, isKeyboardOpen),
     );
@@ -2826,64 +2845,43 @@ class _AdminTicketDetailScreenState
   }
 
   Widget _buildBookingActionCard() {
-    if (!_ticket.hasBooking ||
-        (_ticket.isEquipmentLoan && !_ticket.canFinishBookingEarly)) {
-      return const SizedBox.shrink();
-    }
-    if (!_ticket.canFinishBookingEarly) {
-      return const SizedBox.shrink();
-    }
-    return Container(
-      margin: const EdgeInsets.only(top: 10),
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFA7F3D0)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _ticket.bookingNamaAset ?? 'Reservasi Ruangan',
-            style: const TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: 14,
-              color: Color(0xFF0F172A),
-            ),
-          ),
-          if (_ticket.bookingWaktu != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Jadwal: ${_ticket.bookingWaktu!}',
-              style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
-            ),
-          ],
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            height: 40,
-            child: ElevatedButton.icon(
-              onPressed: _handleFinishBookingEarly,
-              icon: const Icon(Icons.check_circle_outline_rounded, size: 17),
-              label: const Text(
-                'Selesaikan Pemakaian Ruangan',
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-              ),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF059669),
-                foregroundColor: Colors.white,
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ),
-        ],
+    return BookingActionCard(
+      ticket: _ticket,
+      showWithoutActions: false,
+      onConfirmBooking: _handleConfirmBooking,
+      onFinishEarly: _handleFinishBookingEarly,
+    );
+  }
+
+  Future<void> _handleConfirmBooking(
+    String confirmationType,
+    String? catatan,
+  ) async {
+    final res = await _ticketService.confirmBooking(
+      _ticket.id,
+      confirmationType: confirmationType,
+      catatan: catatan,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        backgroundColor:
+            res['success'] == true ? AppTheme.success : AppTheme.danger,
+        content: Text(
+          res['message']?.toString() ??
+              (res['success'] == true
+                  ? 'Informasi konfirmasi booking berhasil dikirim'
+                  : 'Gagal mengirim informasi konfirmasi booking'),
+        ),
       ),
     );
+    if (res['success'] == true) {
+      await CacheService.removeByPrefix('ticket_');
+      ref.read(adminTicketProvider.notifier).refresh();
+      ref.read(monitorProvider.notifier).refresh();
+      await _loadTicketDetail();
+    }
   }
 
   Future<void> _handleFinishBookingEarly() async {

@@ -7,6 +7,9 @@ class MonitorAssetModel {
   final int? bookingId;
   final int? ticketId;
   final bool canFinishEarly;
+  final String? userConfirmationStatus;
+  final String? userConfirmationLabel;
+  final String? userConfirmationNote;
 
   MonitorAssetModel({
     required this.namaAset,
@@ -17,6 +20,9 @@ class MonitorAssetModel {
     this.bookingId,
     this.ticketId,
     this.canFinishEarly = false,
+    this.userConfirmationStatus,
+    this.userConfirmationLabel,
+    this.userConfirmationNote,
   });
 
   factory MonitorAssetModel.fromJson(Map<String, dynamic> json) {
@@ -34,6 +40,9 @@ class MonitorAssetModel {
       bookingId: json['booking_id'],
       ticketId: parsedTicketId,
       canFinishEarly: json['can_finish_early'] == true,
+      userConfirmationStatus: json['user_confirmation_status']?.toString(),
+      userConfirmationLabel: json['user_confirmation_label']?.toString(),
+      userConfirmationNote: json['user_confirmation_note']?.toString(),
     );
   }
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
@@ -8,6 +9,7 @@ import 'package:halo_apu_mobile/domain/models/monitor_asset_model.dart';
 import 'package:halo_apu_mobile/domain/models/monitor_calendar_model.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_error_view.dart';
+import 'package:halo_apu_mobile/presentation/widgets/offline_banner.dart';
 import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
 import 'package:halo_apu_mobile/presentation/widgets/entrance_animation.dart';
 
@@ -29,6 +31,12 @@ class _MonitorScreenState extends ConsumerState<MonitorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        ref.read(monitorProvider.notifier).refresh();
+      }
+    });
+
     return Scaffold(
       backgroundColor: const Color(0xFFF7FAFC),
       appBar: AppBar(
@@ -93,7 +101,18 @@ class _MonitorScreenState extends ConsumerState<MonitorScreen> {
           ),
         ),
       ),
-      body: _selectedIndex == 0 ? const _AssetListView() : const _CalendarView(),
+      body: Column(
+        children: [
+          OfflineBanner(
+            onRetry: () => ref.read(monitorProvider.notifier).refresh(),
+          ),
+          Expanded(
+            child: _selectedIndex == 0
+                ? const _AssetListView()
+                : const _CalendarView(),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -419,6 +438,69 @@ class _AssetCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (asset.userConfirmationLabel != null &&
+                  asset.userConfirmationLabel!.trim().isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: asset.userConfirmationStatus == 'confirmed_cancel'
+                        ? const Color(0xFFFFFBEB)
+                        : const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: asset.userConfirmationStatus == 'confirmed_cancel'
+                          ? const Color(0xFFFDE68A)
+                          : const Color(0xFFA7F3D0),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            asset.userConfirmationStatus == 'confirmed_cancel'
+                                ? Icons.warning_amber_rounded
+                                : Icons.verified_outlined,
+                            size: 14,
+                            color: asset.userConfirmationStatus == 'confirmed_cancel'
+                                ? const Color(0xFFB45309)
+                                : const Color(0xFF047857),
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              asset.userConfirmationLabel!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: asset.userConfirmationStatus == 'confirmed_cancel'
+                                    ? const Color(0xFF92400E)
+                                    : const Color(0xFF065F46),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (asset.userConfirmationNote != null &&
+                          asset.userConfirmationNote!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          asset.userConfirmationNote!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Color(0xFF475569),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ],
             if (onFinishBooking != null) ...[
               const SizedBox(height: 14),

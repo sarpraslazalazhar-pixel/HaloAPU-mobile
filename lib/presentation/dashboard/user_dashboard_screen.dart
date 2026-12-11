@@ -8,9 +8,13 @@ import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_avatar.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_permission_dialog.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_update_dialog.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
+import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
+import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/domain/models/user_profile_model.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
+import 'package:halo_apu_mobile/presentation/widgets/offline_banner.dart';
 import 'package:halo_apu_mobile/presentation/notifications/providers/notification_provider.dart';
 import 'package:halo_apu_mobile/presentation/profile/providers/user_profile_provider.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
@@ -36,7 +40,7 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    _fetchDashboardData();
+    _hydrateCacheAndFetch();
     PushNotificationService.startRealtimePoller();
     PushNotificationService.onNotificationReceived = () {
       if (mounted) {
@@ -50,6 +54,22 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
         AppUpdateDialog.checkAndShow(context);
       }
     });
+  }
+
+  Future<void> _hydrateCacheAndFetch() async {
+    final cached = await _dashboardRepo.getCachedDashboardData();
+    if (cached != null && mounted && _dashboardData == null) {
+      setState(() {
+        _dashboardData = cached;
+        _isLoading = false;
+      });
+    }
+    await _fetchDashboardData();
+    if (NetworkStatus.isOnline &&
+        CacheService.get(CacheService.servicesKey()) == null) {
+      // Pre-warm katalog layanan agar form buat tiket langsung siap saat offline
+      TicketService().getServices();
+    }
   }
 
   Future<void> _fetchDashboardData({bool isRefresh = false}) async {
@@ -66,7 +86,7 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
       ref.read(csatProvider.notifier).fetchPendingCsat();
       ref.read(userTicketProvider.notifier).refresh();
     }
-    final result = await _dashboardRepo.getDashboardData();
+    final result = await _dashboardRepo.getDashboardData(forceRefresh: isRefresh);
     if (mounted) {
       setState(() {
         _isLoading = false;
@@ -83,6 +103,12 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        _fetchDashboardData(isRefresh: true);
+      }
+    });
+    final isOnline = ref.watch(connectivityProvider);
     final unreadCount = ref
             .watch(notificationProvider)
             .value
@@ -117,24 +143,30 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
           ),
           SafeArea(
             bottom: false,
-            child: RefreshIndicator(
-              onRefresh: () => _fetchDashboardData(isRefresh: true),
-              color: const Color(0xFF00768C),
-              displacement: 40,
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.only(bottom: 80),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    EntranceAnimation(
-                      child: _DashboardHeader(
-                        profile: profile,
-                        unreadCount: unreadCount,
-                      ),
-                    ),
+            child: Column(
+              children: [
+                OfflineBanner(
+                  onRetry: () => _fetchDashboardData(isRefresh: true),
+                ),
+                Expanded(
+                  child: RefreshIndicator(
+                    onRefresh: () => _fetchDashboardData(isRefresh: true),
+                    color: const Color(0xFF00768C),
+                    displacement: 40,
+                    child: SingleChildScrollView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.only(bottom: 80),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          EntranceAnimation(
+                            child: _DashboardHeader(
+                              profile: profile,
+                              unreadCount: unreadCount,
+                            ),
+                          ),
 
-                    if (isOffline)
+                          if (isOffline && isOnline)
                       Padding(
                         padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
                         child: Container(
@@ -207,6 +239,9 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
               ),
             ),
           ),
+        ],
+      ),
+    ),
         ],
       ),
       extendBody: true,
