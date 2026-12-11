@@ -15,7 +15,9 @@ import 'package:halo_apu_mobile/presentation/notifications/providers/notificatio
 import 'package:halo_apu_mobile/presentation/profile/providers/user_profile_provider.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
 import 'widgets/horizontal_recent_tickets.dart';
+import 'widgets/ibadah_hub_card.dart';
 import 'widgets/pending_rating_section.dart';
+import 'widgets/time_greeting_text.dart';
 import 'providers/csat_provider.dart';
 import '../tickets/providers/user_ticket_provider.dart';
 
@@ -162,6 +164,15 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
                           ),
                         ),
                       ),
+
+                    // Ibadah Hub Card
+                    const EntranceAnimation(
+                      delay: Duration(milliseconds: 50),
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: IbadahHubCard(),
+                      ),
+                    ),
 
                     // Statistics Row
                     EntranceAnimation(
@@ -342,8 +353,7 @@ class _DashboardHeader extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  'Selamat pagi, ada yang bisa dibantu?',
+                const TimeGreetingText(
                   style: TextStyle(
                     fontSize: 12,
                     color: Colors.black54,

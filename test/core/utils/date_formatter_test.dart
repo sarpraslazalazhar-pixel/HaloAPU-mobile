@@ -104,4 +104,39 @@ void main() {
       expect(reply.createdAt, equals(expectedLocal));
     });
   });
+
+  group('getTimeGreeting tests', () {
+    test('returns expected Indonesian greeting at all boundary hours', () {
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 0, 0)), equals('Selamat malam'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 3, 59)), equals('Selamat malam'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 4, 0)), equals('Selamat pagi'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 10, 59)), equals('Selamat pagi'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 11, 0)), equals('Selamat siang'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 14, 59)), equals('Selamat siang'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 15, 0)), equals('Selamat sore'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 17, 59)), equals('Selamat sore'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 18, 0)), equals('Selamat malam'));
+      expect(getTimeGreeting(DateTime(2026, 12, 11, 23, 59)), equals('Selamat malam'));
+    });
+
+    test('converts UTC DateTime to local time before evaluating greeting', () {
+      final utcMorning = DateTime.utc(2026, 12, 11, 4, 0);
+      final utcEvening = DateTime.utc(2026, 12, 11, 12, 0);
+
+      expect(getTimeGreeting(utcMorning), equals(getTimeGreeting(utcMorning.toLocal())));
+      expect(getTimeGreeting(utcEvening), equals(getTimeGreeting(utcEvening.toLocal())));
+    });
+
+    test('defaults to current time and returns a valid greeting when called without args', () {
+      expect(
+        getTimeGreeting(),
+        anyOf(
+          equals('Selamat pagi'),
+          equals('Selamat siang'),
+          equals('Selamat sore'),
+          equals('Selamat malam'),
+        ),
+      );
+    });
+  });
 }

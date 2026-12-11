@@ -23,6 +23,10 @@ import 'package:halo_apu_mobile/presentation/settings/admin_settings_screen.dart
 import 'package:halo_apu_mobile/presentation/profile/providers/user_profile_provider.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/monitor_screen.dart';
+import 'package:halo_apu_mobile/presentation/ibadah/dzikir/dzikir_screen.dart';
+import 'package:halo_apu_mobile/presentation/ibadah/quran/quran_detail_screen.dart';
+import 'package:halo_apu_mobile/presentation/ibadah/quran/quran_list_screen.dart';
+import 'package:halo_apu_mobile/presentation/ibadah/shalat/prayer_schedule_screen.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_error_view.dart';
 
 Page<void> _fadeSlidePage(GoRouterState state, Widget child) {
@@ -211,6 +215,53 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/monitor',
       pageBuilder: (context, state) => _fadeSlidePage(state, const MonitorScreen()),
+    ),
+    GoRoute(
+      path: '/ibadah/shalat',
+      pageBuilder: (context, state) =>
+          _fadeSlidePage(state, const PrayerScheduleScreen()),
+    ),
+    GoRoute(
+      path: '/ibadah/dzikir',
+      pageBuilder: (context, state) =>
+          _fadeSlidePage(state, const DzikirScreen()),
+    ),
+    GoRoute(
+      path: '/ibadah/quran',
+      pageBuilder: (context, state) =>
+          _fadeSlidePage(state, const QuranListScreen()),
+    ),
+    GoRoute(
+      path: '/ibadah/quran/surah',
+      pageBuilder: (context, state) {
+        final extra = state.extra;
+        int nomor = 1;
+        String? namaLatin;
+        int? initialAyah;
+
+        if (extra is ({int nomor, String? namaLatin, int? initialAyah})) {
+          nomor = extra.nomor;
+          namaLatin = extra.namaLatin;
+          initialAyah = extra.initialAyah;
+        } else if (extra is int) {
+          nomor = extra;
+        } else if (extra is Map) {
+          nomor = (extra['nomor'] as num?)?.toInt() ?? 1;
+          namaLatin = extra['namaLatin'] as String?;
+          initialAyah = (extra['initialAyah'] as num?)?.toInt();
+        } else {
+          nomor = int.tryParse(state.uri.queryParameters['nomor'] ?? '') ?? 1;
+        }
+
+        return _fadeSlidePage(
+          state,
+          QuranDetailScreen(
+            nomor: nomor,
+            namaLatin: namaLatin,
+            initialAyah: initialAyah,
+          ),
+        );
+      },
     ),
   ],
   errorBuilder: (context, state) => AppErrorView(

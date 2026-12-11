@@ -16,6 +16,7 @@ import 'package:halo_apu_mobile/presentation/widgets/app_update_dialog.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
+import 'package:halo_apu_mobile/presentation/dashboard/widgets/ibadah_hub_card.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/widgets/pending_rating_section.dart';
 
 class AdminDashboardScreen extends ConsumerStatefulWidget {
@@ -160,6 +161,14 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                           ),
                         ),
                       ),
+
+                    const EntranceAnimation(
+                      delay: Duration(milliseconds: 50),
+                      child: Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: IbadahHubCard(),
+                      ),
+                    ),
 
                     EntranceAnimation(
                       delay: const Duration(milliseconds: 90),
