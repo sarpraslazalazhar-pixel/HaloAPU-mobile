@@ -387,6 +387,7 @@ class ChatBubble extends StatelessWidget {
             ),
           );
         } else {
+          final visual = AttachmentService.fileVisual(fileName, mimeType);
           return InkWell(
             borderRadius: BorderRadius.circular(10),
             onTap: () {
@@ -410,9 +411,9 @@ class ChatBubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
-                    Icons.insert_drive_file_rounded,
+                    visual.icon,
                     size: 18,
-                    color: isMe ? Colors.white : const Color(0xFF475569),
+                    color: isMe ? Colors.white : visual.color,
                   ),
                   const SizedBox(width: 8),
                   Flexible(

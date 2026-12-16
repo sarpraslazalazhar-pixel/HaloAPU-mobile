@@ -2,11 +2,11 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:image_picker/image_picker.dart';
 import '../storage/secure_storage_helper.dart';
-import 'package:http_parser/http_parser.dart';
-import 'package:mime/mime.dart';
 import '../../domain/models/ticket_model.dart';
+import '../../data/repositories/csat_repository.dart';
 import '../config/api_config.dart';
 import '../../data/api/network_resilience.dart';
+import 'attachment_service.dart';
 import 'cache_service.dart';
 import 'session_manager.dart';
 
@@ -81,33 +81,8 @@ class TicketService {
     return <String, dynamic>{};
   }
 
-  Future<MultipartFile> _createMultipartFile(XFile file) async {
-    final bytes = await file.readAsBytes();
-    String mimeType = lookupMimeType(file.name, headerBytes: bytes) ?? 'application/octet-stream';
-    
-    // Fallback: detect image type from magic bytes if octet-stream
-    if (mimeType == 'application/octet-stream') {
-      if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xD8) {
-        mimeType = 'image/jpeg';
-      } else if (bytes.length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47) {
-        mimeType = 'image/png';
-      }
-    }
-
-    final mediaType = MediaType.parse(mimeType);
-
-    String name = file.name.trim();
-    if (name.isEmpty || name == 'attachment' || name == 'image_picker' || !name.contains('.')) {
-      final ext = mimeType.contains('png') ? 'png' : (mimeType.contains('pdf') ? 'pdf' : 'jpg');
-      final base = (name.isEmpty || name == 'attachment' || name == 'image_picker') ? 'foto_${DateTime.now().millisecondsSinceEpoch}' : name;
-      name = '$base.$ext';
-    }
-
-    return MultipartFile.fromBytes(
-      bytes,
-      filename: name,
-      contentType: mediaType,
-    );
+  Future<MultipartFile> _createMultipartFile(XFile file) {
+    return AttachmentService.createMultipartFile(file);
   }
 
   // ============ SERVICES ============
@@ -404,7 +379,14 @@ class TicketService {
           formData.files.add(MapEntry('general_attachments[]', multipartFile));
         }
 
-        final response = await _dio.post('/tickets/$cleanId/status', data: formData);
+        final response = await _dio.post(
+          '/tickets/$cleanId/status',
+          data: formData,
+          options: Options(
+            sendTimeout: NetworkResilience.uploadSendTimeout,
+            receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+          ),
+        );
         final data = _body(response);
         final message = (data['message'] != null)
             ? data['message'].toString()
@@ -466,7 +448,14 @@ class TicketService {
           formData.files.add(MapEntry('attachments[]', multipartFile));
         }
 
-        final response = await _dio.post('/tickets/$cleanId/reply', data: formData);
+        final response = await _dio.post(
+          '/tickets/$cleanId/reply',
+          data: formData,
+          options: Options(
+            sendTimeout: NetworkResilience.uploadSendTimeout,
+            receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+          ),
+        );
         return {'success': true, 'data': _body(response)['data']};
       } else {
         final response = await _dio.post(
@@ -617,7 +606,14 @@ class TicketService {
           formData.files.add(MapEntry('attachments[]', multipartFile));
         }
 
-        response = await _dio.post('/tickets/$cleanId/revision', data: formData);
+        response = await _dio.post(
+          '/tickets/$cleanId/revision',
+          data: formData,
+          options: Options(
+            sendTimeout: NetworkResilience.uploadSendTimeout,
+            receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+          ),
+        );
       } else {
         response = await _dio.post(
           '/tickets/$cleanId/revision',
@@ -659,6 +655,9 @@ class TicketService {
           if (comment != null && comment.isNotEmpty) 'komentar': comment,
         },
       );
+      await CacheService.remove(CacheService.ticketDetailKey(cleanId));
+      await CacheService.removeByPrefix('ticket_list_');
+      await CsatRepository.removePendingFromCacheEntry(cleanId);
       return {'success': true, 'message': _body(response)['message']};
     } on DioException catch (e) {
       return {
@@ -721,8 +720,14 @@ class TicketService {
         }
       }
 
-      final response =
-          await _dio.post('/tickets/$cleanId/serahkan-alat', data: formData);
+      final response = await _dio.post(
+        '/tickets/$cleanId/serahkan-alat',
+        data: formData,
+        options: Options(
+          sendTimeout: NetworkResilience.uploadSendTimeout,
+          receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+        ),
+      );
       final body = _body(response);
       return {
         'success': true,
@@ -767,6 +772,10 @@ class TicketService {
       final response = await _dio.post(
         '/tickets/$cleanId/lapor-kembali-alat',
         data: formData,
+        options: Options(
+          sendTimeout: NetworkResilience.uploadSendTimeout,
+          receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+        ),
       );
       final body = _body(response);
       return {
@@ -815,8 +824,14 @@ class TicketService {
         }
       }
 
-      final response =
-          await _dio.post('/tickets/$cleanId/kembalikan-alat', data: formData);
+      final response = await _dio.post(
+        '/tickets/$cleanId/kembalikan-alat',
+        data: formData,
+        options: Options(
+          sendTimeout: NetworkResilience.uploadSendTimeout,
+          receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+        ),
+      );
       final body = _body(response);
       return {
         'success': true,

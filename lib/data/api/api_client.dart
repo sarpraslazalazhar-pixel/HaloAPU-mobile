@@ -116,8 +116,9 @@ class ApiClient {
         compact: true,
         maxWidth: 80,
         filter: (options, args) {
-          // Abaikan logging endpoint polling unread-count agar console & CPU tetap bersih
-          if (options.path.contains('/notifications/unread-count')) {
+          final path = Uri.tryParse(options.path)?.path ?? options.path;
+          if (path.endsWith('/notifications/unread-count') ||
+              path.endsWith('/user/change-password') || path.endsWith('/login')) {
             return false;
           }
           return true;

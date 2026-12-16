@@ -197,7 +197,7 @@ class _RatingHistoryScreenState extends ConsumerState<RatingHistoryScreen> {
                       ),
                       if (ratings.isNotEmpty)
                         SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(24, 0, 24, 120),
+                          padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
                           sliver: SliverList(
                             delegate: SliverChildBuilderDelegate(
                               (context, index) {
@@ -215,13 +215,13 @@ class _RatingHistoryScreenState extends ConsumerState<RatingHistoryScreen> {
                           ),
                         )
                       else
-                        SliverToBoxAdapter(
+                        const SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 8, 24, 40),
+                            padding: EdgeInsets.fromLTRB(24, 8, 24, 16),
                             child: Center(
                               child: Text(
                                 'Belum ada riwayat penilaian sebelumnya.',
-                                style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                                style: TextStyle(fontSize: 13, color: Colors.grey),
                               ),
                             ),
                           ),
@@ -233,6 +233,9 @@ class _RatingHistoryScreenState extends ConsumerState<RatingHistoryScreen> {
                               .read((widget.isAdmin ? adminRatingProvider : ratingProvider).notifier)
                               .hasMore,
                         ),
+                      ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(height: bottomNavScrollClearance(context)),
                       ),
                     ],
                   ),
@@ -549,8 +552,12 @@ class _EmptyRatingState extends StatelessWidget {
           child: SizedBox(
             height: constraints.maxHeight,
             child: EntranceAnimation(
-              child: Center(
-                child: Column(
+              child: Padding(
+                padding: EdgeInsets.only(
+                  bottom: bottomNavScrollClearance(context, extra: 0),
+                ),
+                child: Center(
+                  child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     const Icon(
@@ -577,6 +584,7 @@ class _EmptyRatingState extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
               ),
             ),
           ),

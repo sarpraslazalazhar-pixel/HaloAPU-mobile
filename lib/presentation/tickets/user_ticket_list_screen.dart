@@ -560,7 +560,12 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
                   color: const Color(0xFF00B8D9),
                   child: ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      12,
+                      16,
+                      bottomNavScrollClearance(context),
+                    ),
                     itemCount: filteredTickets.length + 1,
                     itemBuilder: (context, index) {
                       if (index == filteredTickets.length) {

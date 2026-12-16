@@ -47,9 +47,12 @@ class AuthRepository {
 
       if (response.statusCode == 200) {
         final data = response.data['data'];
-        final token = data['token'];
+        final token = data['token'] as String;
         final userData = data['user'];
-        final role = (data['role'] ?? (isAdmin ? 'admin' : 'user')).toString();
+        final role = data['role'];
+        if (token.trim().isEmpty || (role != 'admin' && role != 'user')) {
+          throw Exception('Respons login tidak valid.');
+        }
         final name = (userData['name'] ?? userData['username'] ?? 'Pengguna').toString();
 
         // Save token
@@ -221,11 +224,7 @@ class AuthRepository {
         throw Exception(response.data['message'] ?? 'Gagal mengubah password');
       }
     } on DioException catch (e) {
-      if (e.response?.statusCode == 422) {
-        final message = e.response!.data['message'] ?? 'Password lama tidak sesuai';
-        throw Exception(message);
-      }
-      throw Exception('Gagal mengubah password: ${e.message}');
+      throw Exception(e.error ?? 'Gagal mengubah kata sandi.');
     }
   }
 

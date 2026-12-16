@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
-import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
+import 'package:halo_apu_mobile/data/repositories/csat_repository.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
+import 'package:halo_apu_mobile/presentation/ratings/providers/rating_provider.dart';
 import 'package:halo_apu_mobile/presentation/tickets/providers/user_ticket_provider.dart';
 import 'package:halo_apu_mobile/presentation/tickets/providers/admin_ticket_provider.dart';
 
@@ -40,10 +41,12 @@ class _PendingRatingSectionState extends ConsumerState<PendingRatingSection> {
 
     final List<_PendingRatingItem> items = [];
 
-    // 1. Data dari CsatProvider (pending CSAT dari backend)
+    // Sumber kebenaran tunggal: daftar pending CSAT dari csatProvider (/ratings/pending & cache-nya).
     final pendingCsats = csatState.pendingCsats.valueOrNull ?? [];
     for (final p in pendingCsats) {
-      if (!_dismissedIds.contains(p.id) && !_dismissedIds.contains(p.ticketId)) {
+      final nid = CsatRepository.normalizeTicketId(p.id);
+      final ntid = CsatRepository.normalizeTicketId(p.ticketId);
+      if (!_dismissedIds.contains(nid) && !_dismissedIds.contains(ntid)) {
         items.add(_PendingRatingItem(
           id: p.id,
           ticketId: p.ticketId,
@@ -53,27 +56,6 @@ class _PendingRatingSectionState extends ConsumerState<PendingRatingSection> {
         ));
       }
     }
-
-    // 2. Fallback dari tiket user dengan status solved yang belum dirating (khusus user biasa)
-    if (!widget.isAdmin && items.isEmpty) {
-      final userTickets = ref.watch(userTicketProvider).valueOrNull ?? [];
-      final solvedWithoutCsat = userTickets.where((t) =>
-        t.status == TicketStatus.solved &&
-        t.csat == null &&
-        !_dismissedIds.contains(t.id)
-      );
-
-      for (final t in solvedWithoutCsat) {
-        items.add(_PendingRatingItem(
-          id: t.id,
-          ticketId: t.id,
-          title: t.title,
-          category: t.category.isNotEmpty ? t.category : 'Layanan IT',
-          date: 'Selesai',
-        ));
-      }
-    }
-
 
     return items;
   }
@@ -102,8 +84,10 @@ class _PendingRatingSectionState extends ConsumerState<PendingRatingSection> {
         isAdmin: widget.isAdmin,
         onRatingSuccess: () {
           setState(() {
-            _dismissedIds.add(item.id);
-            _dismissedIds.add(item.ticketId);
+            final nid = CsatRepository.normalizeTicketId(item.id);
+            final ntid = CsatRepository.normalizeTicketId(item.ticketId);
+            if (nid.isNotEmpty) _dismissedIds.add(nid);
+            if (ntid.isNotEmpty) _dismissedIds.add(ntid);
           });
         },
       ),
@@ -122,44 +106,50 @@ class _PendingRatingSectionState extends ConsumerState<PendingRatingSection> {
       children: [
         // Header
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
           child: Row(
             children: [
-              const Icon(
-                Icons.star_rounded,
-                size: 19,
-                color: Color(0xFFF59E0B),
-              ),
-              const SizedBox(width: 6),
-              const Flexible(
-                child: Text(
-                  'Menunggu Penilaian',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFF1E293B),
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              Expanded(
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.star_rounded,
+                      size: 19,
+                      color: Color(0xFFF59E0B),
+                    ),
+                    const SizedBox(width: 6),
+                    const Flexible(
+                      child: Text(
+                        'Menunggu Penilaian',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF1E293B),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        '${items.length} Tiket',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFFB45309),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFFEF3C7),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  '${items.length} Tiket',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: Color(0xFFB45309),
-                  ),
-                ),
-              ),
-              const Spacer(),
+              const SizedBox(width: 8),
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: () => context.push(widget.isAdmin ? '/ratings/admin' : '/ratings/history'),
@@ -435,12 +425,13 @@ class _RatingModalSheetState extends ConsumerState<_RatingModalSheet> {
       if (result['success'] != true) {
         throw Exception(result['message'] ?? 'Gagal mengirim penilaian');
       }
-      ref.read(csatProvider.notifier).fetchPendingCsat();
-      ref.read(csatProvider.notifier).fetchCsatHistory();
+      await ref.read(csatProvider.notifier).markTicketRated(widget.item.ticketId);
       if (widget.isAdmin) {
         ref.read(adminTicketProvider.notifier).refresh();
+        ref.read(adminRatingProvider.notifier).refresh();
       } else {
         ref.read(userTicketProvider.notifier).refresh();
+        ref.read(ratingProvider.notifier).refresh();
       }
 
       widget.onRatingSuccess();

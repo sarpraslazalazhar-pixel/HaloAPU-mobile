@@ -60,7 +60,12 @@ class ProfileScreen extends ConsumerWidget {
 
           // Body content
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              16,
+              16,
+              bottomNavScrollClearance(context),
+            ),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
                 // Contact info card

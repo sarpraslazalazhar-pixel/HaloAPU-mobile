@@ -151,7 +151,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     displacement: 40,
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.only(bottom: 110),
+                      padding: EdgeInsets.only(bottom: bottomNavScrollClearance(context)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [

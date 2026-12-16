@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/config/api_config.dart';
 import '../../core/services/attachment_service.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -31,23 +34,27 @@ class AuthAttachmentImage extends StatefulWidget {
 }
 
 class _AuthAttachmentImageState extends State<AuthAttachmentImage> {
-  String? _token;
-  bool _isLoadingToken = true;
+  Future<Uint8List>? _privateImage;
+  late String _resolvedUrl;
 
   @override
   void initState() {
     super.initState();
-    _fetchAuthToken();
+    _resolveImage();
   }
 
-  Future<void> _fetchAuthToken() async {
-    final token = await AttachmentService.getAuthToken();
-    if (mounted) {
-      setState(() {
-        _token = token;
-        _isLoadingToken = false;
-      });
-    }
+  @override
+  void didUpdateWidget(covariant AuthAttachmentImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.imageUrl != oldWidget.imageUrl) _resolveImage();
+  }
+
+  void _resolveImage() {
+    _resolvedUrl = AttachmentService.resolveAttachmentUrl(widget.imageUrl);
+    final uri = Uri.tryParse(_resolvedUrl);
+    _privateImage = uri != null && ApiConfig.isTrustedOrigin(uri)
+        ? AttachmentService.fetchPrivateImage(uri)
+        : null;
   }
 
   Widget _buildDefaultPlaceholder(BuildContext context) {
@@ -120,9 +127,7 @@ class _AuthAttachmentImageState extends State<AuthAttachmentImage> {
 
   @override
   Widget build(BuildContext context) {
-    final resolvedUrl = AttachmentService.resolveAttachmentUrl(widget.imageUrl);
-
-    if (resolvedUrl.isEmpty) {
+    if (_resolvedUrl.isEmpty) {
       return _wrap(
         widget.errorBuilder != null
             ? widget.errorBuilder!(context, 'URL gambar kosong', null)
@@ -130,20 +135,35 @@ class _AuthAttachmentImageState extends State<AuthAttachmentImage> {
       );
     }
 
-    if (_isLoadingToken) {
-      return _wrap(widget.placeholder ?? _buildDefaultPlaceholder(context));
+    final privateImage = _privateImage;
+    if (privateImage != null) {
+      return _wrap(FutureBuilder<Uint8List>(
+        future: privateImage,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return widget.placeholder ?? _buildDefaultPlaceholder(context);
+          }
+          if (snapshot.hasError) {
+            return widget.errorBuilder?.call(context, snapshot.error!, snapshot.stackTrace) ??
+                _buildDefaultErrorWidget(context);
+          }
+          return Image.memory(
+            snapshot.data!,
+            width: widget.width,
+            height: widget.height,
+            fit: widget.fit,
+            errorBuilder: widget.errorBuilder ??
+                (context, _, __) => _buildDefaultErrorWidget(context),
+          );
+        },
+      ));
     }
 
-    final headers = (_token != null && _token!.isNotEmpty)
-        ? {'Authorization': 'Bearer $_token'}
-        : null;
-
     final imageWidget = CachedNetworkImage(
-      imageUrl: resolvedUrl,
+      imageUrl: _resolvedUrl,
       width: widget.width,
       height: widget.height,
       fit: widget.fit,
-      httpHeaders: headers,
       placeholder: (context, _) =>
           widget.placeholder ?? _buildDefaultPlaceholder(context),
       errorWidget: (context, _, error) {

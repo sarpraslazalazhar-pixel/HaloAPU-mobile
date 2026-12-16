@@ -25,8 +25,16 @@ class CsatState {
 class CsatNotifier extends StateNotifier<CsatState> {
   final CsatRepository _repository;
 
-  CsatNotifier(this._repository) : super(CsatState()) {
+  CsatNotifier(this._repository) : super(_buildInitialState(_repository)) {
     fetchData();
+  }
+
+  static CsatState _buildInitialState(CsatRepository repository) {
+    final cachedPending = repository.readCachedPendingIfPresent();
+    if (cachedPending != null) {
+      return CsatState(pendingCsats: AsyncValue.data(cachedPending));
+    }
+    return CsatState();
   }
 
   Future<void> fetchData() async {
@@ -62,12 +70,29 @@ class CsatNotifier extends StateNotifier<CsatState> {
     }
   }
 
+  Future<void> markTicketRated(String ticketId) async {
+    final cleanId = CsatRepository.normalizeTicketId(ticketId);
+    final current = state.pendingCsats.valueOrNull;
+    if (current != null && cleanId.isNotEmpty) {
+      final filtered = current.where((p) {
+        final pid = CsatRepository.normalizeTicketId(p.id);
+        final ptid = CsatRepository.normalizeTicketId(p.ticketId);
+        return pid != cleanId && ptid != cleanId;
+      }).toList();
+      state = state.copyWith(pendingCsats: AsyncValue.data(filtered));
+    }
+    await _repository.removePendingFromCache(ticketId);
+    await Future.wait([
+      fetchPendingCsat(),
+      fetchCsatHistory(),
+    ]);
+  }
+
   Future<bool> submitCsat(String ticketId, int rating, String? komentar) async {
     try {
       final success = await _repository.submitCsat(ticketId, rating, komentar);
       if (success) {
-        // Refresh data setelah berhasil
-        fetchData();
+        await markTicketRated(ticketId);
         return true;
       }
       return false;

@@ -67,7 +67,10 @@ class AuthService {
       if (response.statusCode == 200) {
         final token = data['data']['token'] as String;
         final userData = data['data']['user'] as Map<String, dynamic>;
-        final role = (data['data']['role'] ?? (isAdmin ? 'admin' : 'user')) as String;
+        final role = data['data']['role'];
+        if (token.trim().isEmpty || (role != 'admin' && role != 'user')) {
+          return {'success': false, 'message': 'Respons login tidak valid.'};
+        }
         final userDataJson = jsonEncode(userData);
         final name = (userData['name'] ?? userData['username'] ?? 'Pengguna') as String;
 
@@ -88,7 +91,7 @@ class AuthService {
         );
 
         SessionManager.instance.notifyLoginSuccess();
-        return {'success': true, 'data': data};
+        return {'success': true, 'data': data, 'role': role};
       } else {
         return {
           'success': false,

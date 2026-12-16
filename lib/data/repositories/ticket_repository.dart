@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:mime/mime.dart';
 import '../api/api_client.dart';
+import '../api/network_resilience.dart';
 import '../../domain/models/ticket_model.dart';
+import '../../core/services/attachment_service.dart';
 import '../../core/services/cache_service.dart';
 
 final ticketRepositoryProvider = Provider<TicketRepository>((ref) {
@@ -355,16 +355,8 @@ class TicketRepository {
     }
   }
 
-  Future<MultipartFile> _buildMultipartAttachment(XFile file) async {
-    final bytes = await file.readAsBytes();
-    final mimeType =
-        lookupMimeType(file.name, headerBytes: bytes) ?? 'application/octet-stream';
-    final name = file.name.trim().isNotEmpty ? file.name.trim() : 'lampiran';
-    return MultipartFile.fromBytes(
-      bytes,
-      filename: name,
-      contentType: MediaType.parse(mimeType),
-    );
+  Future<MultipartFile> _buildMultipartAttachment(XFile file) {
+    return AttachmentService.createMultipartFile(file);
   }
 
   /// Get eligible loan recipients for handover (Admin).
@@ -414,6 +406,10 @@ class TicketRepository {
       final response = await _apiClient.dio.post(
         '/tickets/$cleanId/serahkan-alat',
         data: formData,
+        options: Options(
+          sendTimeout: NetworkResilience.uploadSendTimeout,
+          receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+        ),
       );
       if (response.statusCode != 200) {
         throw Exception(response.data['message'] ?? 'Gagal menandai serah-terima alat');
@@ -447,6 +443,10 @@ class TicketRepository {
       final response = await _apiClient.dio.post(
         '/tickets/$cleanId/lapor-kembali-alat',
         data: formData,
+        options: Options(
+          sendTimeout: NetworkResilience.uploadSendTimeout,
+          receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+        ),
       );
       if (response.statusCode != 200) {
         throw Exception(
@@ -486,6 +486,10 @@ class TicketRepository {
       final response = await _apiClient.dio.post(
         '/tickets/$cleanId/kembalikan-alat',
         data: formData,
+        options: Options(
+          sendTimeout: NetworkResilience.uploadSendTimeout,
+          receiveTimeout: NetworkResilience.uploadReceiveTimeout,
+        ),
       );
       if (response.statusCode != 200) {
         throw Exception(response.data['message'] ?? 'Gagal menandai pengembalian alat');

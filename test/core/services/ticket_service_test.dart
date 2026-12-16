@@ -316,4 +316,70 @@ void main() {
     expect(res422['statusCode'], 422);
     expect(res422['message'], 'Jadwal pemakaian ruangan ini sudah berakhir.');
   });
+
+  test('createTicket, replyTicket, changeStatus, dan requestRevision mengirim FormData dokumen PDF/Word/Excel/PPTX', () async {
+    late _FakeAdapter captured;
+    final docFiles = [
+      XFile.fromData(Uint8List.fromList([0x25, 0x50, 0x44, 0x46]), path: 'surat.pdf', name: 'surat.pdf'),
+      XFile.fromData(Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]), path: 'proposal.docx', name: 'proposal.docx'),
+      XFile.fromData(Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]), path: 'rekap.xlsx', name: 'rekap.xlsx'),
+      XFile.fromData(Uint8List.fromList([0x50, 0x4B, 0x03, 0x04]), path: 'materi.pptx', name: 'materi.pptx'),
+    ];
+
+    final createSvc = _serviceReturning(
+      201,
+      '{"data":{"id":"101-202-303"},"message":"Tiket berhasil dibuat"}',
+      'application/json',
+      onAdapterCreated: (a) => captured = a,
+    );
+    final createRes = await createSvc.createTicket(
+      subUnitId: 5,
+      formData: {'1': 'Permohonan'},
+      attachments: {'10': docFiles},
+    );
+    expect(createRes['success'], isTrue);
+    final createForm = captured.lastOptions?.data as FormData;
+    expect(createForm.files.length, 4);
+    expect(createForm.files.map((e) => e.value.filename), ['surat.pdf', 'proposal.docx', 'rekap.xlsx', 'materi.pptx']);
+    expect(
+      createForm.files.last.value.contentType.toString(),
+      'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    );
+
+    final replySvc = _serviceReturning(
+      200,
+      '{"data":{"id":9}}',
+      'application/json',
+      onAdapterCreated: (a) => captured = a,
+    );
+    final replyRes = await replySvc.replyTicket('101-202-303', 'Terlampir', attachments: [docFiles[3]]);
+    expect(replyRes['success'], isTrue);
+    final replyForm = captured.lastOptions?.data as FormData;
+    expect(replyForm.files.single.key, 'attachments[]');
+    expect(replyForm.files.single.value.filename, 'materi.pptx');
+
+    final statusSvc = _serviceReturning(
+      200,
+      '{"message":"Status diperbarui"}',
+      'application/json',
+      onAdapterCreated: (a) => captured = a,
+    );
+    final statusRes = await statusSvc.changeStatus('101-202-303', 'on_proses', attachments: [docFiles[1]]);
+    expect(statusRes['success'], isTrue);
+    final statusForm = captured.lastOptions?.data as FormData;
+    expect(statusForm.files.single.key, 'general_attachments[]');
+    expect(statusForm.files.single.value.filename, 'proposal.docx');
+
+    final revSvc = _serviceReturning(
+      200,
+      '{"message":"Permintaan revisi terkirim"}',
+      'application/json',
+      onAdapterCreated: (a) => captured = a,
+    );
+    final revRes = await revSvc.requestRevision('101-202-303', 'Mohon cek slide', attachments: [docFiles[2]]);
+    expect(revRes['success'], isTrue);
+    final revForm = captured.lastOptions?.data as FormData;
+    expect(revForm.files.single.key, 'attachments[]');
+    expect(revForm.files.single.value.filename, 'rekap.xlsx');
+  });
 }

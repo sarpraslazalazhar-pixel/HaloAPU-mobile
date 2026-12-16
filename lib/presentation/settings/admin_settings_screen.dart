@@ -33,7 +33,12 @@ class AdminSettingsScreen extends ConsumerWidget {
         foregroundColor: Colors.black,
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 130),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          16,
+          16,
+          bottomNavScrollClearance(context),
+        ),
         children: [
           EntranceAnimation(
             child: Container(

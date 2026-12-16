@@ -1,21 +1,13 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:halo_apu_mobile/core/services/attachment_service.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import 'package:image_picker/image_picker.dart';
 
-const int kMaxLoanAttachments = 3;
-const int kMaxLoanAttachmentBytes = 3 * 1024 * 1024;
-const List<String> kAllowedLoanExtensions = [
-  'jpg',
-  'jpeg',
-  'png',
-  'webp',
-  'pdf',
-  'doc',
-  'docx',
-];
+const int kMaxLoanAttachments = AttachmentService.maxAttachmentCount;
+const int kMaxLoanAttachmentBytes = AttachmentService.maxAttachmentBytes;
+const List<String> kAllowedLoanExtensions = AttachmentService.allowedDocumentExtensions;
 
 String formatLoanBytesLabel(int bytes) {
   if (bytes < 1024) return '$bytes B';
@@ -462,22 +454,14 @@ class _LoanAttachmentUploaderState extends State<LoanAttachmentUploader> {
     }
     setState(() => _isPicking = true);
     try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: kAllowedLoanExtensions,
-        allowMultiple: true,
-        withData: true,
-      );
-      if (result != null && result.files.isNotEmpty) {
-        final picked = <XFile>[];
-        for (final pf in result.files) {
-          if (pf.bytes != null) {
-            picked.add(XFile.fromData(pf.bytes!, name: pf.name));
-          } else if (pf.path != null) {
-            picked.add(XFile(pf.path!, name: pf.name));
-          }
-        }
-        await _appendFiles(picked);
+      final remaining = kMaxLoanAttachments - widget.files.length;
+      final picked = await AttachmentService.pickDocumentFiles(maxSelectable: remaining);
+      if (!mounted) return;
+      if (picked.files.isNotEmpty) {
+        await _appendFiles(picked.files);
+      }
+      if (picked.warning != null && mounted) {
+        setState(() => _warning = picked.warning);
       }
     } finally {
       if (mounted) setState(() => _isPicking = false);
@@ -608,11 +592,7 @@ class _LoanSelectedFileChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lower = file.name.toLowerCase();
-    final isImg = lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png') ||
-        lower.endsWith('.webp');
+    final visual = AttachmentService.fileVisual(file.name);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -625,9 +605,9 @@ class _LoanSelectedFileChip extends StatelessWidget {
       child: Row(
         children: [
           Icon(
-            isImg ? Icons.image_outlined : Icons.insert_drive_file_outlined,
+            visual.icon,
             size: 18,
-            color: AppTheme.oceanWater,
+            color: visual.color,
           ),
           const SizedBox(width: 8),
           Expanded(

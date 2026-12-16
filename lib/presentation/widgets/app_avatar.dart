@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/config/api_config.dart';
 import '../../core/services/attachment_service.dart';
+import 'auth_attachment_image.dart';
 
 class AppAvatar extends StatefulWidget {
   final String? imageUrl;
@@ -34,32 +35,6 @@ class AppAvatar extends StatefulWidget {
 }
 
 class _AppAvatarState extends State<AppAvatar> {
-  String? _token;
-
-  @override
-  void initState() {
-    super.initState();
-    _token = AttachmentService.cachedToken;
-    _fetchToken();
-  }
-
-  @override
-  void didUpdateWidget(covariant AppAvatar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (_token == null || _token!.isEmpty) {
-      _token = AttachmentService.cachedToken;
-      _fetchToken();
-    }
-  }
-
-  Future<void> _fetchToken() async {
-    final token = await AttachmentService.getAuthToken();
-    if (mounted && token != _token) {
-      setState(() {
-        _token = token;
-      });
-    }
-  }
 
   String _getInitials(String input) {
     final trimmed = input.trim();
@@ -151,19 +126,19 @@ class _AppAvatarState extends State<AppAvatar> {
         (resolvedUrl.startsWith('http://') ||
          resolvedUrl.startsWith('https://') ||
          resolvedUrl.startsWith('blob:'))) {
-      final token = _token ?? AttachmentService.cachedToken;
-      final isProtected = resolvedUrl.contains('/attachments/serve');
-
-      if (isProtected && (token == null || token.isEmpty)) {
-        avatarChild = _buildInitialsPlaceholder(initials, calculatedFontSize);
+      final uri = Uri.tryParse(resolvedUrl);
+      if (uri != null && ApiConfig.isTrustedOrigin(uri) &&
+          uri.path.endsWith('/attachments/serve')) {
+        avatarChild = AuthAttachmentImage(
+          imageUrl: resolvedUrl,
+          width: size,
+          height: size,
+          placeholder: _buildInitialsPlaceholder(initials, calculatedFontSize),
+          errorBuilder: (_, __, ___) => _buildInitialsPlaceholder(initials, calculatedFontSize),
+        );
       } else {
-        final headers = (token != null && token.isNotEmpty)
-            ? {'Authorization': 'Bearer $token'}
-            : null;
-
         avatarChild = CachedNetworkImage(
           imageUrl: resolvedUrl,
-          httpHeaders: headers,
           width: size,
           height: size,
           fit: BoxFit.cover,

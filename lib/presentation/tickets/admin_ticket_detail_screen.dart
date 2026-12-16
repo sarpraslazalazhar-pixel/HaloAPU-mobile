@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:halo_apu_mobile/core/services/attachment_service.dart';
 import 'package:halo_apu_mobile/presentation/widgets/auth_attachment_image.dart';
 import 'package:halo_apu_mobile/core/utils/date_formatter.dart';
@@ -20,6 +19,7 @@ import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'providers/admin_ticket_provider.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
+import 'package:halo_apu_mobile/presentation/ratings/providers/rating_provider.dart';
 import 'widgets/ticket_status_timeline.dart';
 import 'widgets/chat_bubble.dart';
 import 'widgets/edit_comment_sheet.dart';
@@ -480,9 +480,10 @@ class _AdminTicketDetailScreenState
                             ),
                           );
                           if (result['success']) {
+                            await _invalidateTicketCaches();
+                            await ref.read(csatProvider.notifier).markTicketRated(_ticket.id);
                             ref.read(adminTicketProvider.notifier).refresh();
-                            ref.read(csatProvider.notifier).fetchPendingCsat();
-                            ref.read(csatProvider.notifier).fetchCsatHistory();
+                            ref.read(adminRatingProvider.notifier).refresh();
                             await _loadTicketDetail();
                           }
                         }
@@ -968,7 +969,7 @@ class _AdminTicketDetailScreenState
                       style: TextStyle(fontSize: 13, color: Colors.black87),
                     ),
                     const Text(
-                      'Maks. 3 lampiran',
+                      'Maks. 3 lampiran (PDF, Word, Excel, PPT, Gambar, dll., maks. 3MB)',
                       style: TextStyle(fontSize: 11, color: Colors.grey),
                     ),
                     const SizedBox(height: 8),
@@ -977,11 +978,12 @@ class _AdminTicketDetailScreenState
                         children: attachments.asMap().entries.map((entry) {
                           int idx = entry.key;
                           XFile file = entry.value;
+                          final visual = AttachmentService.fileVisual(file.name);
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8.0),
                             child: Row(
                               children: [
-                                const Icon(Icons.image, size: 20, color: Colors.grey),
+                                Icon(visual.icon, size: 20, color: visual.color),
                                 const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
@@ -1007,29 +1009,99 @@ class _AdminTicketDetailScreenState
                         }).toList(),
                       ),
                     if (attachments.length < 3)
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final XFile? image = await picker.pickImage(source: ImageSource.gallery);
-                          if (image != null) {
-                            final fileSize = await image.length();
-                            if (fileSize > 3 * 1024 * 1024) {
-                              if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('Ukuran file melebihi 3MB')),
-                              );
-                              return;
-                            }
-                            setStateDialog(() {
-                              attachments.add(image);
-                            });
-                          }
-                        },
-                        icon: const Icon(Icons.add_photo_alternate, size: 18),
-                        label: const Text('Pilih Gambar', style: TextStyle(fontSize: 12)),
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(36),
-                          foregroundColor: AppTheme.oceanWater,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final XFile? image = await picker.pickImage(
+                                  source: ImageSource.camera,
+                                  maxWidth: 1920,
+                                  imageQuality: 85,
+                                );
+                                if (image != null) {
+                                  final fileSize = await image.length();
+                                  if (fileSize > AttachmentService.maxAttachmentBytes) {
+                                    if (!mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Ukuran file melebihi 3MB')),
+                                    );
+                                    return;
+                                  }
+                                  setStateDialog(() {
+                                    attachments.add(image);
+                                  });
+                                }
+                              },
+                              icon: const Icon(Icons.camera_alt_outlined, size: 16),
+                              label: const Text('Kamera', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5)),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                                minimumSize: const Size(0, 36),
+                                foregroundColor: AppTheme.oceanWater,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final XFile? image = await picker.pickImage(
+                                  source: ImageSource.gallery,
+                                  maxWidth: 1920,
+                                  imageQuality: 85,
+                                );
+                                if (image != null) {
+                                  final fileSize = await image.length();
+                                  if (fileSize > AttachmentService.maxAttachmentBytes) {
+                                    if (!mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Ukuran file melebihi 3MB')),
+                                    );
+                                    return;
+                                  }
+                                  setStateDialog(() {
+                                    attachments.add(image);
+                                  });
+                                }
+                              },
+                              icon: const Icon(Icons.photo_library_outlined, size: 16),
+                              label: const Text('Galeri', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5)),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                                minimumSize: const Size(0, 36),
+                                foregroundColor: AppTheme.oceanWater,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () async {
+                                final remaining = AttachmentService.maxAttachmentCount - attachments.length;
+                                final picked = await AttachmentService.pickDocumentFiles(maxSelectable: remaining);
+                                if (!mounted) return;
+                                if (picked.files.isNotEmpty) {
+                                  setStateDialog(() {
+                                    attachments.addAll(picked.files);
+                                  });
+                                }
+                                if (picked.warning != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(picked.warning!)),
+                                  );
+                                }
+                              },
+                              icon: const Icon(Icons.attach_file_rounded, size: 16),
+                              label: const Text('Dokumen', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5)),
+                              style: OutlinedButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+                                minimumSize: const Size(0, 36),
+                                foregroundColor: AppTheme.oceanWater,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                   ],
                 ),
@@ -1581,19 +1653,16 @@ class _AdminTicketDetailScreenState
         await process(image);
       }
     } else {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
-        allowMultiple: false,
-        withData: true,
-      );
-      if (result != null) {
-        final platformFile = result.files.single;
-        if (platformFile.bytes != null) {
-          await process(XFile.fromData(platformFile.bytes!, name: platformFile.name));
-        } else if (platformFile.path != null) {
-          await process(XFile(platformFile.path!));
-        }
+      final remaining = AttachmentService.maxAttachmentCount - _replyAttachments.length;
+      final picked = await AttachmentService.pickDocumentFiles(maxSelectable: remaining);
+      if (!mounted) return;
+      if (picked.files.isNotEmpty) {
+        setState(() => _replyAttachments.addAll(picked.files));
+      }
+      if (picked.warning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(picked.warning!)),
+        );
       }
     }
   }
@@ -1656,7 +1725,7 @@ class _AdminTicketDetailScreenState
                     child: const Icon(Icons.insert_drive_file, color: Color(0xFFD97706)),
                   ),
                   title: const Text('Dokumen', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Kirim file PDF atau dokumen', style: TextStyle(fontSize: 12)),
+                  subtitle: const Text('PDF, Word, Excel, PPT, CSV, ZIP, dll.', style: TextStyle(fontSize: 12)),
                   onTap: () => _pickReplyAttachment('dokumen'),
                 ),
               ],
@@ -1927,12 +1996,18 @@ class _AdminTicketDetailScreenState
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isImage ? Colors.blue.shade50 : Colors.amber.shade50,
+                      color: isImage
+                          ? Colors.blue.shade50
+                          : AttachmentService.fileVisual(fileName, mimeType).bgColor,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
-                      isImage ? Icons.image_rounded : Icons.insert_drive_file_rounded,
-                      color: isImage ? Colors.blue : Colors.amber.shade800,
+                      isImage
+                          ? Icons.image_rounded
+                          : AttachmentService.fileVisual(fileName, mimeType).icon,
+                      color: isImage
+                          ? Colors.blue
+                          : AttachmentService.fileVisual(fileName, mimeType).color,
                       size: 24,
                     ),
                   ),
@@ -2571,6 +2646,8 @@ class _AdminTicketDetailScreenState
                   itemCount: _replyAttachments.length,
                   itemBuilder: (ctx, i) {
                     final file = _replyAttachments[i];
+                    final visual = AttachmentService.fileVisual(file.name);
+                    final isImg = AttachmentService.isImage(file.name);
                     return Container(
                       margin: const EdgeInsets.only(right: 8),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2581,7 +2658,7 @@ class _AdminTicketDetailScreenState
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.insert_drive_file_rounded, size: 18, color: AppTheme.oceanWater),
+                          Icon(visual.icon, size: 18, color: visual.color),
                           const SizedBox(width: 4),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 120),
@@ -2592,9 +2669,7 @@ class _AdminTicketDetailScreenState
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (file.name.toLowerCase().endsWith('.jpg') ||
-                              file.name.toLowerCase().endsWith('.jpeg') ||
-                              file.name.toLowerCase().endsWith('.png')) ...[
+                          if (isImg) ...[
                             IconButton(
                               icon: const Icon(Icons.draw_rounded, size: 16, color: AppTheme.oceanWater),
                               padding: EdgeInsets.zero,

@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:halo_apu_mobile/presentation/widgets/animated_success_check.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:halo_apu_mobile/core/services/attachment_service.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/core/services/pending_ticket_service.dart';
 import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
@@ -494,16 +494,82 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       return;
     }
 
-    Future<void> processFile(XFile file) async {
-      final len = await file.length();
-      if (len > 3 * 1024 * 1024) {
-        _showError('Ukuran file maksimal 3MB!');
-        return;
+    Future<void> processFiles(List<XFile> files) async {
+      final valid = <XFile>[];
+      for (final file in files) {
+        if ((_attachmentFiles[fieldId]?.length ?? 0) + valid.length >=
+            AttachmentService.maxAttachmentCount) {
+          _showError('Maksimal ${AttachmentService.maxAttachmentCount} file yang diizinkan!');
+          break;
+        }
+        final len = await file.length();
+        if (len > AttachmentService.maxAttachmentBytes) {
+          _showError('${file.name}: ukuran file maksimal 3MB!');
+          continue;
+        }
+        valid.add(file);
       }
-      setState(() {
-        _attachmentFiles[fieldId] = [...(_attachmentFiles[fieldId] ?? []), file];
-        _saveDraft();
-      });
+      if (valid.isNotEmpty && mounted) {
+        setState(() {
+          _attachmentFiles[fieldId] = [...(_attachmentFiles[fieldId] ?? []), ...valid];
+          _saveDraft();
+        });
+      }
+    }
+
+    Future<void> pickAndMaybeAnnotateImage(ImageSource source) async {
+      final picker = ImagePicker();
+      final XFile? image = await picker.pickImage(
+        source: source,
+        maxWidth: 1920,
+        imageQuality: 85,
+      );
+      if (image == null) return;
+
+      if (mounted) {
+        final shouldDoodle = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            title: const Row(
+              children: [
+                Icon(Icons.draw_rounded, color: AppTheme.oceanWater),
+                SizedBox(width: 8),
+                Text('Tandai / Coret Foto?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              ],
+            ),
+            content: const Text(
+              'Apakah Anda ingin mencoret atau menandai bagian masalah pada foto sebelum dilampirkan?',
+              style: TextStyle(fontSize: 13),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Langsung Lampirkan', style: TextStyle(color: Colors.grey)),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => Navigator.pop(ctx, true),
+                icon: const Icon(Icons.draw_rounded, size: 16),
+                label: const Text('Coret & Tandai'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.oceanWater,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        if (shouldDoodle == true && mounted) {
+          final annotated = await ImageDoodleScreen.annotate(context, image);
+          if (annotated != null) {
+            await processFiles([annotated]);
+            return;
+          }
+        }
+      }
+      await processFiles([image]);
     }
 
     if (type == 'upload_gambar') {
@@ -550,70 +616,74 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       );
 
       if (source != null) {
-        final picker = ImagePicker();
-        final XFile? image = await picker.pickImage(source: source, maxWidth: 1920, imageQuality: 85);
-        if (image != null) {
-          if (mounted) {
-            final shouldDoodle = await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                title: const Row(
-                  children: [
-                    Icon(Icons.draw_rounded, color: AppTheme.oceanWater),
-                    SizedBox(width: 8),
-                    Text('Tandai / Coret Foto?', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                  ],
-                ),
-                content: const Text(
-                  'Apakah Anda ingin mencoret atau menandai bagian masalah pada foto sebelum dilampirkan?',
-                  style: TextStyle(fontSize: 13),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('Langsung Lampirkan', style: TextStyle(color: Colors.grey)),
-                  ),
-                  ElevatedButton.icon(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    icon: const Icon(Icons.draw_rounded, size: 16),
-                    label: const Text('Coret & Tandai'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.oceanWater,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    ),
-                  ),
-                ],
-              ),
-            );
-
-            if (shouldDoodle == true && mounted) {
-              final annotated = await ImageDoodleScreen.annotate(context, image);
-              if (annotated != null) {
-                await processFile(annotated);
-                return;
-              }
-            }
-          }
-          await processFile(image);
-        }
+        await pickAndMaybeAnnotateImage(source);
       }
     } else {
-      // upload_file (documents)
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
-        allowMultiple: false,
-        withData: true,
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40, height: 4,
+                  margin: const EdgeInsets.only(bottom: 20),
+                  decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2)),
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.insert_drive_file_rounded, color: Color(0xFFD97706)),
+                  ),
+                  title: const Text('Dokumen & File', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('PDF, Word, Excel, PPT, CSV, ZIP, dll.', style: TextStyle(fontSize: 12)),
+                  onTap: () => Navigator.pop(ctx, 'dokumen'),
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFFE0F2FE), borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.camera_alt, color: Color(0xFF0284C7)),
+                  ),
+                  title: const Text('Kamera', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('Ambil foto langsung', style: TextStyle(fontSize: 12)),
+                  onTap: () => Navigator.pop(ctx, 'kamera'),
+                ),
+                ListTile(
+                  leading: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: const Color(0xFFFCE7F3), borderRadius: BorderRadius.circular(12)),
+                    child: const Icon(Icons.photo_library, color: Color(0xFFDB2777)),
+                  ),
+                  title: const Text('Galeri Foto', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: const Text('Pilih foto dari perangkat', style: TextStyle(fontSize: 12)),
+                  onTap: () => Navigator.pop(ctx, 'galeri'),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
-      
-      if (result != null) {
-        final pf = result.files.single;
-        if (pf.bytes != null) {
-          await processFile(XFile.fromData(pf.bytes!, name: pf.name));
-        } else if (pf.path != null) {
-          await processFile(XFile(pf.path!));
+
+      if (choice == 'kamera') {
+        await pickAndMaybeAnnotateImage(ImageSource.camera);
+      } else if (choice == 'galeri') {
+        await pickAndMaybeAnnotateImage(ImageSource.gallery);
+      } else if (choice == 'dokumen') {
+        final remaining = AttachmentService.maxAttachmentCount - currentFiles.length;
+        final picked = await AttachmentService.pickDocumentFiles(maxSelectable: remaining);
+        if (!mounted) return;
+        if (picked.files.isNotEmpty) {
+          await processFiles(picked.files);
+        }
+        if (picked.warning != null && mounted) {
+          _showError(picked.warning!);
         }
       }
     }
@@ -1297,8 +1367,8 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                 const SizedBox(height: 8),
                 Text(
                   type == 'upload_gambar'
-                      ? 'Format: JPG, PNG (Maks. 3MB)'
-                      : 'Format: JPG, PNG, PDF (Maks. 3MB)',
+                      ? 'Format: JPG, JPEG, PNG, WEBP (Maks. 3MB)'
+                      : 'Format: ${AttachmentService.supportedFormatsSummary} (Maks. 3MB)',
                   style: TextStyle(color: Colors.grey.shade500, fontSize: 12),
                 ),
                 const SizedBox(height: 12),
@@ -1324,7 +1394,9 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          type == 'upload_gambar' ? 'Ambil foto atau pilih dari galeri' : 'Ketuk untuk mencari file',
+                          type == 'upload_gambar'
+                              ? 'Ambil foto atau pilih dari galeri'
+                              : 'Pilih dokumen, foto, atau file',
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
                         ),
                       ],
@@ -1340,6 +1412,8 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                       children: currentFiles.asMap().entries.map((entry) {
                         final file = entry.value;
                         final fileName = file.name;
+                        final visual = AttachmentService.fileVisual(fileName);
+                        final isImg = AttachmentService.isImage(fileName);
                         return Container(
                           margin: const EdgeInsets.only(bottom: 8),
                           padding: const EdgeInsets.all(12),
@@ -1350,7 +1424,14 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.insert_drive_file, color: Colors.blueGrey),
+                              Container(
+                                padding: const EdgeInsets.all(6),
+                                decoration: BoxDecoration(
+                                  color: visual.bgColor,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(visual.icon, size: 18, color: visual.color),
+                              ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
@@ -1359,10 +1440,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
-                              if (fileName.toLowerCase().endsWith('.jpg') ||
-                                  fileName.toLowerCase().endsWith('.jpeg') ||
-                                  fileName.toLowerCase().endsWith('.png') ||
-                                  type == 'upload_gambar') ...[
+                              if (isImg) ...[
                                 TextButton.icon(
                                   onPressed: () async {
                                     final annotated = await ImageDoodleScreen.annotate(context, file);

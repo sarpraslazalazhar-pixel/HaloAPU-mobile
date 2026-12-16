@@ -1,5 +1,5 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:halo_apu_mobile/core/services/attachment_service.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/presentation/widgets/image_doodle_screen.dart';
 import 'package:image_picker/image_picker.dart';
@@ -54,13 +54,6 @@ class _RevisionRequestSheetState extends State<RevisionRequestSheet> {
   void dispose() {
     _noteController.dispose();
     super.dispose();
-  }
-
-  bool _isImageFile(String name) {
-    final lower = name.toLowerCase();
-    return lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.png');
   }
 
   Future<void> _addFile(XFile file) async {
@@ -155,20 +148,15 @@ class _RevisionRequestSheetState extends State<RevisionRequestSheet> {
 
     setState(() => _isPicking = true);
     try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
-        allowMultiple: false,
-        withData: true,
-      );
-      if (result != null && result.files.isNotEmpty) {
-        final platformFile = result.files.single;
-        if (platformFile.bytes != null) {
-          await _addFile(XFile.fromData(platformFile.bytes!, name: platformFile.name));
-        } else if (platformFile.path != null) {
-          await _addFile(XFile(platformFile.path!));
+      final remaining = AttachmentService.maxAttachmentCount - _attachments.length;
+      final picked = await AttachmentService.pickDocumentFiles(maxSelectable: remaining);
+      if (!mounted) return;
+      setState(() {
+        if (picked.files.isNotEmpty) {
+          _attachments.addAll(picked.files);
         }
-      }
+        _errorText = picked.warning;
+      });
     } finally {
       if (mounted) setState(() => _isPicking = false);
     }
@@ -351,7 +339,8 @@ class _RevisionRequestSheetState extends State<RevisionRequestSheet> {
                 children: _attachments.asMap().entries.map((entry) {
                   final idx = entry.key;
                   final file = entry.value;
-                  final isImg = _isImageFile(file.name);
+                  final isImg = AttachmentService.isImage(file.name);
+                  final visual = AttachmentService.fileVisual(file.name);
                   return Container(
                     margin: const EdgeInsets.only(bottom: 6),
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -363,9 +352,9 @@ class _RevisionRequestSheetState extends State<RevisionRequestSheet> {
                     child: Row(
                       children: [
                         Icon(
-                          isImg ? Icons.image_outlined : Icons.insert_drive_file_outlined,
+                          visual.icon,
                           size: 18,
-                          color: AppTheme.oceanWater,
+                          color: visual.color,
                         ),
                         const SizedBox(width: 8),
                         Expanded(

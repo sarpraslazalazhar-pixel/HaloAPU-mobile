@@ -212,7 +212,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() => _isLoadingBiometric = false);
 
     if (result['success'] == true) {
-      await _onLoginSucceeded(isAdmin);
+      await _onLoginSucceeded(result['role'] == 'admin');
     } else {
       await _handleLoginError(result, fromBiometric: true);
     }
@@ -256,7 +256,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     if (result['success'] == true) {
-      await _onLoginSucceeded(isAdmin);
+      await _onLoginSucceeded(result['role'] == 'admin');
     } else {
       await _handleLoginError(result);
     }

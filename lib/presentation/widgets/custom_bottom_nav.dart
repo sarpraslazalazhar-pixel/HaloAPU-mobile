@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+/// Jarak aman bawah agar konten scrollable di layar dengan `extendBody: true`
+/// tidak tertutup oleh BottomAppBar, tombol FAB (+), maupun home indicator.
+double bottomNavScrollClearance(BuildContext context, {double extra = 24}) {
+  final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+  return 108.0 + bottomInset + extra;
+}
+
 class UserBottomNav extends StatelessWidget {
   final int currentIndex;
 

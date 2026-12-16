@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:halo_apu_mobile/core/services/attachment_service.dart';
@@ -16,6 +15,7 @@ import 'providers/admin_ticket_provider.dart';
 import 'package:halo_apu_mobile/core/storage/secure_storage_helper.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
+import 'package:halo_apu_mobile/presentation/ratings/providers/rating_provider.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/data/api/network_resilience.dart';
@@ -587,7 +587,12 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
                       ),
                     );
                     if (result['success']) {
-                      _refreshTicketProviders(refreshCsat: true);
+                      await _invalidateTicketCaches();
+                      await ref.read(csatProvider.notifier).markTicketRated(widget.ticket.id);
+                      _refreshTicketProviders(refreshCsat: false);
+                      ref
+                          .read((_isAdminUser ? adminRatingProvider : ratingProvider).notifier)
+                          .refresh();
                       await _loadTicketDetail();
                     }
                   }
@@ -706,19 +711,16 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
         await process(image);
       }
     } else {
-      final result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'],
-        allowMultiple: false,
-        withData: true,
-      );
-      if (result != null) {
-        final platformFile = result.files.single;
-        if (platformFile.bytes != null) {
-          await process(XFile.fromData(platformFile.bytes!, name: platformFile.name));
-        } else if (platformFile.path != null) {
-          await process(XFile(platformFile.path!));
-        }
+      final remaining = AttachmentService.maxAttachmentCount - _replyAttachments.length;
+      final picked = await AttachmentService.pickDocumentFiles(maxSelectable: remaining);
+      if (!mounted) return;
+      if (picked.files.isNotEmpty) {
+        setState(() => _replyAttachments.addAll(picked.files));
+      }
+      if (picked.warning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(picked.warning!)),
+        );
       }
     }
   }
@@ -768,7 +770,7 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
                     child: const Icon(Icons.insert_drive_file, color: Color(0xFFD97706)),
                   ),
                   title: const Text('Dokumen', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Kirim file PDF atau dokumen', style: TextStyle(fontSize: 12)),
+                  subtitle: const Text('PDF, Word, Excel, PPT, CSV, ZIP, dll.', style: TextStyle(fontSize: 12)),
                   onTap: () => _pickReplyAttachment('dokumen'),
                 ),
               ],
@@ -1329,12 +1331,18 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: isImage ? Colors.blue.shade50 : Colors.amber.shade50,
+                      color: isImage
+                          ? Colors.blue.shade50
+                          : AttachmentService.fileVisual(fileName, mimeType).bgColor,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
-                      isImage ? Icons.image_rounded : Icons.insert_drive_file_rounded,
-                      color: isImage ? Colors.blue : Colors.amber.shade800,
+                      isImage
+                          ? Icons.image_rounded
+                          : AttachmentService.fileVisual(fileName, mimeType).icon,
+                      color: isImage
+                          ? Colors.blue
+                          : AttachmentService.fileVisual(fileName, mimeType).color,
                       size: 24,
                     ),
                   ),
@@ -1457,17 +1465,27 @@ class _UserTicketDetailScreenState extends ConsumerState<UserTicketDetailScreen>
                   itemCount: _replyAttachments.length,
                   itemBuilder: (ctx, i) {
                     final file = _replyAttachments[i];
+                    final visual = AttachmentService.fileVisual(file.name);
+                    final isImg = AttachmentService.isImage(file.name);
                     return Container(
                       margin: const EdgeInsets.only(right: 8),
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.grey.shade300)),
                       child: Row(
                         children: [
-                          const Icon(Icons.insert_drive_file, size: 20, color: AppTheme.oceanWater),
+                          Icon(visual.icon, size: 18, color: visual.color),
+                          const SizedBox(width: 6),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 130),
+                            child: Text(
+                              file.name,
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF1E293B), fontWeight: FontWeight.w500),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                           const SizedBox(width: 4),
-                          if (file.name.toLowerCase().endsWith('.jpg') ||
-                              file.name.toLowerCase().endsWith('.jpeg') ||
-                              file.name.toLowerCase().endsWith('.png')) ...[
+                          if (isImg) ...[
                             IconButton(
                               icon: const Icon(Icons.draw_rounded, size: 16, color: AppTheme.oceanWater),
                               padding: EdgeInsets.zero,

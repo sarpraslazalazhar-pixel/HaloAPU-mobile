@@ -80,10 +80,10 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
       });
     }
 
+    ref.read(csatProvider.notifier).fetchPendingCsat();
     if (isRefresh) {
       ref.read(userProfileProvider.notifier).refresh();
       ref.read(notificationProvider.notifier).refresh();
-      ref.read(csatProvider.notifier).fetchPendingCsat();
       ref.read(userTicketProvider.notifier).refresh();
     }
     final result = await _dashboardRepo.getDashboardData(forceRefresh: isRefresh);
@@ -155,7 +155,7 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
                     displacement: 40,
                     child: SingleChildScrollView(
                       physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.only(bottom: 80),
+                      padding: EdgeInsets.only(bottom: bottomNavScrollClearance(context)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [

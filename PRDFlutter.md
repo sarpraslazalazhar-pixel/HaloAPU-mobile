@@ -116,7 +116,7 @@ Aplikasi web Halo APU (dev.haloapu.id) sudah menjadi sistem utama untuk pengelol
 | Fitur | Deskripsi | Acceptance Criteria |
 |---|---|---|
 | Login | Login dengan akun pegawai (email/username & password), terhubung ke sistem akun yang sama dengan web | Login berhasil < 3 detik; pesan error jelas untuk kredensial salah |
-| Remember Login | Sesi tetap aktif menggunakan refresh token tersimpan aman | User tidak perlu login ulang selama token belum expired/revoked |
+| Remember Login | Bearer token disimpan aman, maksimum 30 hari | Pengguna tidak perlu login ulang selama token belum kedaluwarsa atau dicabut |
 | Biometrics | Login cepat via fingerprint/Face ID setelah login pertama berhasil | Opsi aktif dari Profile > Keamanan; fallback ke password bila biometrik gagal 3x |
 | Forgot Password | Reset password via email/OTP terhubung ke mekanisme reset yang sama dengan web | Link/OTP reset terkirim < 1 menit, expired dalam 15 menit |
 
@@ -370,8 +370,8 @@ Data
 
 ### 11.3 Integrasi API dengan Web Existing (dev.haloapu.id)
 
-- Autentikasi mobile diarahkan ke endpoint auth yang sama dengan web, mengembalikan access token + refresh token.
-- Interceptor Dio menangani auto-refresh token dan retry request yang gagal karena token expired (401).
+- Mobile memakai endpoint API Laravel dan Bearer token Sanctum; sesi web tetap terpisah.
+- Setelah API menolak token aktif dengan HTTP 401, Flutter menghapus sesi dan meminta pengguna login ulang. Tidak ada refresh token otomatis.
 - Versioning API disarankan (`/api/v1/mobile/tickets`) agar backend bebas mengubah response web tanpa memutus mobile.
 - Upload attachment menggunakan `multipart/form-data` dengan kompresi gambar sisi client.
 - Realtime channel di-subscribe per user (private channel) agar notifikasi hanya diterima pemilik/terkait tiket.
