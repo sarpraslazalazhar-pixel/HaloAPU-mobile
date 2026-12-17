@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:halo_apu_mobile/core/services/prayer_location_service.dart';
 import 'package:halo_apu_mobile/domain/models/ibadah/prayer_schedule_model.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/providers/prayer_provider.dart';
 
@@ -35,6 +36,9 @@ class _CityPickerSheetState extends ConsumerState<CityPickerSheet> {
   List<PrayerCity> _cities = const [];
   bool _isLoading = true;
   String? _error;
+  bool _isDetectingGps = false;
+  String? _gpsError;
+  PrayerLocationFailure? _gpsFailure;
 
   @override
   void initState() {
@@ -79,17 +83,50 @@ class _CityPickerSheetState extends ConsumerState<CityPickerSheet> {
     });
   }
 
+  Future<void> _detectGpsLocation() async {
+    if (_isDetectingGps) return;
+    setState(() {
+      _isDetectingGps = true;
+      _gpsError = null;
+      _gpsFailure = null;
+    });
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final notifier = ref.read(prayerProvider.notifier);
+    final result = await notifier.detectAndSelectCityByGps();
+    if (!mounted) return;
+
+    if (result.isSuccess && result.city != null) {
+      final cityName = result.city!.displayName;
+      Navigator.of(context).pop();
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text('Lokasi jadwal shalat diperbarui ke $cityName (GPS)'),
+          backgroundColor: const Color(0xFF00768C),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isDetectingGps = false;
+      _gpsError = result.message ?? 'Gagal mendeteksi lokasi GPS.';
+      _gpsFailure = result.failure;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final maxHeight = MediaQuery.sizeOf(context).height * 0.78;
 
-    return Container(
-      height: maxHeight,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
+    return Material(
+      color: Colors.white,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        height: maxHeight,
+        child: Column(
         children: [
           const SizedBox(height: 10),
           Container(
@@ -173,6 +210,163 @@ class _CityPickerSheetState extends ConsumerState<CityPickerSheet> {
               ),
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Material(
+                  color: const Color(0xFFEAF8FB),
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    onTap: _isDetectingGps ? null : _detectGpsLocation,
+                    borderRadius: BorderRadius.circular(14),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFFCBEBF2)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Center(
+                              child: _isDetectingGps
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Color(0xFF00768C),
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.my_location_rounded,
+                                      size: 18,
+                                      color: Color(0xFF00768C),
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _isDetectingGps
+                                      ? 'Mendeteksi lokasi GPS...'
+                                      : 'Gunakan Lokasi Saat Ini (GPS)',
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF005F73),
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                const Text(
+                                  'Sesuaikan kota jadwal shalat otomatis via GPS',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: Color(0xFF475569),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!_isDetectingGps)
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Color(0xFF00768C),
+                              size: 20,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (_gpsError != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF2F2),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFFECACA)),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.location_off_rounded,
+                          size: 18,
+                          color: Color(0xFFDC2626),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _gpsError!,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF991B1B),
+                              height: 1.35,
+                            ),
+                          ),
+                        ),
+                        if (_gpsFailure ==
+                                PrayerLocationFailure.permissionDeniedForever ||
+                            _gpsFailure ==
+                                PrayerLocationFailure.serviceDisabled)
+                          TextButton(
+                            onPressed: () {
+                              final notifier =
+                                  ref.read(prayerProvider.notifier);
+                              if (_gpsFailure ==
+                                  PrayerLocationFailure
+                                      .permissionDeniedForever) {
+                                notifier.openAppSettings();
+                              } else {
+                                notifier.openLocationSettings();
+                              }
+                            },
+                            style: TextButton.styleFrom(
+                              foregroundColor: const Color(0xFFB91C1C),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              _gpsFailure ==
+                                      PrayerLocationFailure.serviceDisabled
+                                  ? 'Aktifkan'
+                                  : 'Pengaturan',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
           const Divider(height: 1, color: Color(0xFFF1F5F9)),
           Expanded(
             child: _isLoading
@@ -254,6 +448,7 @@ class _CityPickerSheetState extends ConsumerState<CityPickerSheet> {
                           ),
           ),
         ],
+      ),
       ),
     );
   }

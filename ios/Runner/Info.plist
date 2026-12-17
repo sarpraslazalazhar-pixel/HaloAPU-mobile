@@ -34,6 +34,8 @@
 	<string>Aplikasi memerlukan izin untuk menyimpan berkas lampiran tiket ke perangkat Anda.</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Aplikasi menggunakan Face ID atau Touch ID untuk masuk ke akun Halo APU secara cepat dan aman.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Aplikasi memerlukan akses lokasi saat digunakan untuk menentukan kota jadwal shalat secara otomatis.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

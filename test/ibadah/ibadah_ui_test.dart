@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:halo_apu_mobile/core/services/prayer_location_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dzikir_repository.dart';
 import 'package:halo_apu_mobile/data/repositories/prayer_repository.dart';
 import 'package:halo_apu_mobile/data/repositories/quran_repository.dart';
@@ -14,17 +15,43 @@ import 'package:halo_apu_mobile/presentation/ibadah/dzikir/widgets/interactive_t
 import 'package:halo_apu_mobile/presentation/ibadah/providers/dzikir_provider.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/providers/prayer_provider.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/quran/quran_detail_screen.dart';
+import 'package:halo_apu_mobile/presentation/ibadah/shalat/prayer_schedule_screen.dart';
+
+class _FakePrayerLocationService extends PrayerLocationService {
+  final PrayerLocationDetectionResult result;
+
+  _FakePrayerLocationService(this.result);
+
+  @override
+  Future<PrayerLocationDetectionResult> detectPrayerCity(
+    List<PrayerCity> availableCities,
+  ) async =>
+      result;
+}
 
 class _FakePrayerRepository extends PrayerRepository {
   final DailyPrayerSchedule schedule;
-  final PrayerCity city;
+  PrayerCity city;
+  final List<PrayerCity> availableCities;
 
   _FakePrayerRepository({
     required this.schedule,
-  }) : city = PrayerCity.defaultJakarta;
+    PrayerCity? initialCity,
+    List<PrayerCity>? availableCities,
+  })  : city = initialCity ?? PrayerCity.defaultJakarta,
+        availableCities = availableCities ??
+            [
+              initialCity ?? PrayerCity.defaultJakarta,
+              const PrayerCity(id: '1108', lokasi: 'KOTA TANGERANG SELATAN'),
+            ];
 
   @override
   Future<PrayerCity> getSelectedCity() async => city;
+
+  @override
+  Future<void> saveSelectedCity(PrayerCity nextCity) async {
+    city = nextCity;
+  }
 
   @override
   Future<DailyPrayerSchedule?> getScheduleForDate(
@@ -34,7 +61,13 @@ class _FakePrayerRepository extends PrayerRepository {
       schedule;
 
   @override
-  Future<List<PrayerCity>> getCities({String query = ''}) async => [city];
+  Future<List<PrayerCity>> getCities({String query = ''}) async {
+    final trimmed = query.trim().toLowerCase();
+    if (trimmed.isEmpty) return availableCities;
+    return availableCities
+        .where((c) => c.lokasi.toLowerCase().contains(trimmed))
+        .toList();
+  }
 }
 
 class _FakeDzikirRepository extends DzikirRepository {
@@ -565,5 +598,77 @@ void main() {
       expect(find.text('Font LPMQ Isep Misbah (Kemenag RI)'), findsOneWidget);
       expect(find.text('Warna Hukum Tajwid'), findsOneWidget);
     });
+  });
+
+  group('PrayerScheduleScreen GPS detection', () {
+    testWidgets(
+      'detects city via GPS button with zero overflow at 320dp and shows GPS option in CityPickerSheet',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 740);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        const schedule = DailyPrayerSchedule(
+          dateKey: '2026-12-17',
+          tanggalLabel: 'Kamis, 17/12/2026',
+          imsak: '04:05',
+          subuh: '04:15',
+          terbit: '05:32',
+          dhuha: '06:00',
+          dzuhur: '11:54',
+          ashar: '15:20',
+          maghrib: '18:05',
+          isya: '19:20',
+        );
+
+        const tangsel = PrayerCity(id: '1108', lokasi: 'KOTA TANGERANG SELATAN');
+        final fakeRepo = _FakePrayerRepository(schedule: schedule);
+        final fakeLocation = _FakePrayerLocationService(
+          const PrayerLocationDetectionResult.success(
+            city: tangsel,
+            detectedArea: 'Ciputat, Tangerang Selatan',
+          ),
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              prayerRepositoryProvider.overrideWithValue(fakeRepo),
+              prayerLocationServiceProvider.overrideWithValue(fakeLocation),
+              prayerProvider.overrideWith(
+                (ref) => PrayerNotifier(
+                  fakeRepo,
+                  locationService: fakeLocation,
+                  nowProvider: () => DateTime(2026, 12, 17, 10, 0),
+                ),
+              ),
+            ],
+            child: const MaterialApp(home: PrayerScheduleScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Kota Jakarta'), findsWidgets);
+
+        await tester.tap(find.byTooltip('Deteksi Lokasi GPS'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Kota Tangerang Selatan'), findsWidgets);
+        expect(
+          find.textContaining('Kota Tangerang Selatan'),
+          findsWidgets,
+        );
+
+        // Open CityPickerSheet and verify GPS row renders cleanly
+        await tester.tap(find.byKey(const ValueKey('prayer_city_picker_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Gunakan Lokasi Saat Ini (GPS)'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

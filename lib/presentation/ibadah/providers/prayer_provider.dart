@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:halo_apu_mobile/core/services/prayer_location_service.dart';
 import 'package:halo_apu_mobile/data/repositories/prayer_repository.dart';
 import 'package:halo_apu_mobile/domain/models/ibadah/prayer_schedule_model.dart';
 
@@ -10,6 +11,7 @@ class PrayerState {
   final DailyPrayerSchedule? selectedSchedule;
   final DateTime now;
   final bool isLoading;
+  final bool isDetectingLocation;
   final String? errorMessage;
 
   const PrayerState({
@@ -20,6 +22,7 @@ class PrayerState {
     this.selectedSchedule,
     required this.now,
     this.isLoading = false,
+    this.isDetectingLocation = false,
     this.errorMessage,
   });
 
@@ -56,6 +59,7 @@ class PrayerState {
     bool clearSelectedSchedule = false,
     DateTime? now,
     bool? isLoading,
+    bool? isDetectingLocation,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -72,6 +76,7 @@ class PrayerState {
           : (selectedSchedule ?? this.selectedSchedule),
       now: now ?? this.now,
       isLoading: isLoading ?? this.isLoading,
+      isDetectingLocation: isDetectingLocation ?? this.isDetectingLocation,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -79,13 +84,16 @@ class PrayerState {
 
 class PrayerNotifier extends StateNotifier<PrayerState> {
   final PrayerRepository _repository;
+  final PrayerLocationService _locationService;
   final DateTime Function() _nowProvider;
 
   PrayerNotifier(
     this._repository, {
+    PrayerLocationService? locationService,
     DateTime Function()? nowProvider,
     bool autoLoad = true,
-  })  : _nowProvider = nowProvider ?? DateTime.now,
+  })  : _locationService = locationService ?? PrayerLocationService(),
+        _nowProvider = nowProvider ?? DateTime.now,
         super(PrayerState.initial(now: (nowProvider ?? DateTime.now)())) {
     if (autoLoad) {
       Future.microtask(() => loadInitial());
@@ -222,9 +230,60 @@ class PrayerNotifier extends StateNotifier<PrayerState> {
   Future<List<PrayerCity>> searchCities(String query) {
     return _repository.getCities(query: query);
   }
+
+  Future<PrayerLocationDetectionResult> detectAndSelectCityByGps() async {
+    if (!mounted) {
+      return const PrayerLocationDetectionResult.error(
+        failure: PrayerLocationFailure.unknown,
+        message: 'Halaman jadwal shalat tidak aktif.',
+      );
+    }
+
+    if (state.isDetectingLocation) {
+      return const PrayerLocationDetectionResult.error(
+        failure: PrayerLocationFailure.unknown,
+        message: 'Deteksi lokasi GPS sedang berlangsung.',
+      );
+    }
+
+    state = state.copyWith(isDetectingLocation: true);
+    try {
+      final cities = await _repository.getCities();
+      if (!mounted) {
+        return const PrayerLocationDetectionResult.error(
+          failure: PrayerLocationFailure.unknown,
+          message: 'Halaman jadwal shalat ditutup sebelum deteksi selesai.',
+        );
+      }
+
+      final result = await _locationService.detectPrayerCity(cities);
+      if (!mounted) return result;
+
+      state = state.copyWith(isDetectingLocation: false);
+      if (result.isSuccess && result.city != null) {
+        await selectCity(result.city!);
+      }
+      return result;
+    } catch (_) {
+      if (mounted) {
+        state = state.copyWith(isDetectingLocation: false);
+      }
+      return const PrayerLocationDetectionResult.error(
+        failure: PrayerLocationFailure.unknown,
+        message: 'Gagal mendeteksi lokasi GPS. Coba lagi.',
+      );
+    }
+  }
+
+  Future<bool> openLocationSettings() => _locationService.openLocationSettings();
+
+  Future<bool> openAppSettings() => _locationService.openAppSettings();
 }
 
 final prayerProvider =
     StateNotifierProvider<PrayerNotifier, PrayerState>((ref) {
-  return PrayerNotifier(ref.watch(prayerRepositoryProvider));
+  return PrayerNotifier(
+    ref.watch(prayerRepositoryProvider),
+    locationService: ref.watch(prayerLocationServiceProvider),
+  );
 });

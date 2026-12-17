@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:halo_apu_mobile/core/services/prayer_location_service.dart';
 import 'package:halo_apu_mobile/domain/models/ibadah/prayer_schedule_model.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/providers/prayer_provider.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/shalat/widgets/city_picker_sheet.dart';
@@ -71,6 +72,60 @@ class _PrayerScheduleScreenState extends ConsumerState<PrayerScheduleScreen>
     }
   }
 
+  Future<void> _detectLocationByGps() async {
+    final notifier = ref.read(prayerProvider.notifier);
+    final result = await notifier.detectAndSelectCityByGps();
+    if (!mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+
+    if (result.isSuccess && result.city != null) {
+      final cityName = result.city!.displayName;
+      final areaHint = result.detectedArea;
+      final text = (areaHint != null &&
+              areaHint.isNotEmpty &&
+              !areaHint.toLowerCase().contains(cityName.toLowerCase()))
+          ? 'Lokasi jadwal shalat diperbarui ke $cityName ($areaHint)'
+          : 'Lokasi jadwal shalat diperbarui ke $cityName (GPS)';
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(text),
+          backgroundColor: const Color(0xFF00768C),
+        ),
+      );
+      return;
+    }
+
+    SnackBarAction? action;
+    if (result.failure == PrayerLocationFailure.permissionDeniedForever) {
+      action = SnackBarAction(
+        label: 'Pengaturan',
+        textColor: Colors.white,
+        onPressed: () {
+          notifier.openAppSettings();
+        },
+      );
+    } else if (result.failure == PrayerLocationFailure.serviceDisabled) {
+      action = SnackBarAction(
+        label: 'Aktifkan GPS',
+        textColor: Colors.white,
+        onPressed: () {
+          notifier.openLocationSettings();
+        },
+      );
+    }
+
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          result.message ?? 'Gagal mendeteksi lokasi GPS.',
+        ),
+        action: action,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(prayerProvider);
@@ -85,6 +140,8 @@ class _PrayerScheduleScreenState extends ConsumerState<PrayerScheduleScreen>
         titleSpacing: 0,
         title: const Text(
           'Jadwal Shalat',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w800,
@@ -92,17 +149,36 @@ class _PrayerScheduleScreenState extends ConsumerState<PrayerScheduleScreen>
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Deteksi Lokasi GPS',
+            onPressed: state.isDetectingLocation ? null : _detectLocationByGps,
+            icon: state.isDetectingLocation
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFF00768C),
+                    ),
+                  )
+                : const Icon(
+                    Icons.my_location_rounded,
+                    size: 20,
+                    color: Color(0xFF00768C),
+                  ),
+          ),
           Padding(
-            padding: const EdgeInsets.only(right: 14),
+            padding: const EdgeInsets.only(right: 12),
             child: Center(
               child: Material(
                 color: const Color(0xFFEAF8FB),
                 borderRadius: BorderRadius.circular(999),
                 child: InkWell(
+                  key: const ValueKey('prayer_city_picker_button'),
                   onTap: () => _openCityPicker(state.selectedCity),
                   borderRadius: BorderRadius.circular(999),
                   child: Container(
-                    constraints: const BoxConstraints(maxWidth: 170),
+                    constraints: const BoxConstraints(maxWidth: 132),
                     padding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
@@ -351,15 +427,20 @@ class _HeroCountdownCard extends StatelessWidget {
                                   color: Colors.white.withValues(alpha: 0.9),
                                 ),
                                 const SizedBox(width: 3),
-                                Text(
-                                  selectedCity.displayName,
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.92),
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
-                                    decoration: TextDecoration.underline,
-                                    decorationColor:
-                                        Colors.white.withValues(alpha: 0.5),
+                                Flexible(
+                                  child: Text(
+                                    selectedCity.displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.92),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      decoration: TextDecoration.underline,
+                                      decorationColor:
+                                          Colors.white.withValues(alpha: 0.5),
+                                    ),
                                   ),
                                 ),
                               ],
