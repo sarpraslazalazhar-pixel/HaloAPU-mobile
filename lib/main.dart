@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/router/app_router.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
@@ -77,6 +80,7 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SessionManager.instance.onInvalidateProviders = _invalidateAllProviders;
+    SessionManager.instance.onLoginSuccess = _handleLoginSuccess;
     PendingTicketService.onQueueSynced = _handleQueueSynced;
     AppUpdateService.notificationUpdateTrigger.addListener(_handleUpdateNotificationTrigger);
   }
@@ -88,8 +92,18 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
     if (SessionManager.instance.onInvalidateProviders == _invalidateAllProviders) {
       SessionManager.instance.onInvalidateProviders = null;
     }
+    if (SessionManager.instance.onLoginSuccess == _handleLoginSuccess) {
+      SessionManager.instance.onLoginSuccess = null;
+    }
     PendingTicketService.onQueueSynced = null;
     super.dispose();
+  }
+
+  void _handleLoginSuccess() {
+    if (!mounted) return;
+    if (NetworkStatus.isOnline && PendingTicketService().hasRetryableItems) {
+      unawaited(PendingTicketService().processQueue());
+    }
   }
 
   void _handleQueueSynced(int _) {
@@ -103,6 +117,8 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       PushNotificationService.onAppPaused();
+    } else if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(connectivityProvider.notifier).checkNow());
     }
   }
 

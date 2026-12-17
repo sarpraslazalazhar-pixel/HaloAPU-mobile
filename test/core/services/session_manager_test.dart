@@ -235,9 +235,10 @@ void main() {
     expect(lockReset, isTrue);
   });
 
-  test('handleSessionExpired and markLoggedOut clear ticket_drafts and pending_tickets Hive boxes', () async {
+  test('handleSessionExpired preserves owned pending_tickets as authRequired while markLoggedOut clears all', () async {
     final tempDir = await Directory.systemTemp.createTemp('halo_apu_sm_hive_');
     addTearDown(() async {
+      PendingTicketService.resetForTest();
       await Hive.close();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
@@ -247,16 +248,41 @@ void main() {
     Hive.init(tempDir.path);
     final draftsBox = await Hive.openBox('ticket_drafts');
     final pendingBox = await Hive.openBox(PendingTicketService.boxName);
+    PendingTicketService.setTestOverrides(
+      storageDirProvider: () async => tempDir,
+      ownerKeyProvider: () async => 'user:1',
+      activeOwnerKey: 'user:1',
+    );
+
     await draftsBox.put('draft_1', {'title': 'Rahasia User A'});
-    await pendingBox.put('pending_1', {'sub_unit_id': 1, 'form_data': {'desc': 'Secret'}});
+    await pendingBox.put('legacy_unowned', {
+      'sub_unit_id': 1,
+      'form_data': {'desc': 'Legacy'},
+    });
+    await pendingBox.put('owned_q1', {
+      'queue_id': 'owned_q1',
+      'owner_key': 'user:1',
+      'sub_unit_id': 2,
+      'unit_name': 'IT',
+      'sub_unit_name': 'Laptop',
+      'priority': 'normal',
+      'form_data': {'desc': 'Tersimpan offline'},
+      'status': 'queued',
+    });
 
     await SessionManager.instance.handleSessionExpired(navigate: false);
 
     expect(draftsBox.isEmpty, isTrue);
-    expect(pendingBox.isEmpty, isTrue);
+    expect(pendingBox.get('legacy_unowned'), isNull);
+    final preserved = Map<String, dynamic>.from(pendingBox.get('owned_q1') as Map);
+    expect(preserved['status'], 'auth_required');
 
     await draftsBox.put('draft_2', {'title': 'Draft 2'});
-    await pendingBox.put('pending_2', {'sub_unit_id': 2});
+    await pendingBox.put('pending_2', {
+      'queue_id': 'pending_2',
+      'owner_key': 'user:1',
+      'sub_unit_id': 2,
+    });
 
     await SessionManager.instance.markLoggedOut();
 

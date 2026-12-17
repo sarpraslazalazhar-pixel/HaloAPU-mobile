@@ -9,7 +9,6 @@ import 'package:halo_apu_mobile/presentation/widgets/app_avatar.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_permission_dialog.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_update_dialog.dart';
 import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
-import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/domain/models/user_profile_model.dart';
@@ -65,10 +64,9 @@ class _UserDashboardScreenState extends ConsumerState<UserDashboardScreen> {
       });
     }
     await _fetchDashboardData();
-    if (NetworkStatus.isOnline &&
-        CacheService.get(CacheService.servicesKey()) == null) {
-      // Pre-warm katalog layanan agar form buat tiket langsung siap saat offline
-      TicketService().getServices();
+    if (NetworkStatus.isOnline) {
+      // Pre-warm katalog layanan & form dinamis agar form buat tiket siap saat offline
+      TicketService().prewarmOfflineCatalog();
     }
   }
 

@@ -2,7 +2,10 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:halo_apu_mobile/data/repositories/dzikir_repository.dart';
+import 'package:halo_apu_mobile/data/repositories/prayer_repository.dart';
 import 'package:halo_apu_mobile/domain/models/ibadah/dzikir_item_model.dart';
+import 'package:halo_apu_mobile/domain/models/ibadah/prayer_schedule_model.dart';
+import 'package:halo_apu_mobile/presentation/ibadah/providers/prayer_provider.dart';
 
 class DzikirTapOutcome {
   final bool incremented;
@@ -18,6 +21,7 @@ class DzikirTapOutcome {
 
 class DzikirState {
   final DzikirPeriod period;
+  final DailyPrayerSchedule? todaySchedule;
   final List<DzikirItem> items;
   final Map<int, int> counts;
   final int currentIndex;
@@ -32,6 +36,7 @@ class DzikirState {
 
   const DzikirState({
     required this.period,
+    this.todaySchedule,
     this.items = const [],
     this.counts = const {},
     this.currentIndex = 0,
@@ -45,10 +50,14 @@ class DzikirState {
     this.autoAdvance = true,
   });
 
-  factory DzikirState.initial({DateTime? now}) {
+  factory DzikirState.initial({
+    DateTime? now,
+    DailyPrayerSchedule? todaySchedule,
+  }) {
     final current = now ?? DateTime.now();
     return DzikirState(
-      period: current.hour < 15 ? DzikirPeriod.pagi : DzikirPeriod.petang,
+      period: resolveDzikirPeriodForSchedule(current, schedule: todaySchedule),
+      todaySchedule: todaySchedule,
       isLoading: true,
     );
   }
@@ -73,6 +82,8 @@ class DzikirState {
 
   DzikirState copyWith({
     DzikirPeriod? period,
+    DailyPrayerSchedule? todaySchedule,
+    bool clearTodaySchedule = false,
     List<DzikirItem>? items,
     Map<int, int>? counts,
     int? currentIndex,
@@ -88,6 +99,8 @@ class DzikirState {
   }) {
     return DzikirState(
       period: period ?? this.period,
+      todaySchedule:
+          clearTodaySchedule ? null : (todaySchedule ?? this.todaySchedule),
       items: items ?? this.items,
       counts: counts ?? this.counts,
       currentIndex: currentIndex ?? this.currentIndex,
@@ -106,17 +119,80 @@ class DzikirState {
 
 class DzikirNotifier extends StateNotifier<DzikirState> {
   final DzikirRepository _repository;
+  final PrayerRepository? _prayerRepository;
   final DateTime Function() _nowProvider;
   Timer? _persistTimer;
+  bool _hasManualPeriodSelection = false;
 
   DzikirNotifier(
     this._repository, {
+    PrayerRepository? prayerRepository,
+    DailyPrayerSchedule? initialSchedule,
     DateTime Function()? nowProvider,
     bool autoLoad = true,
-  })  : _nowProvider = nowProvider ?? DateTime.now,
-        super(DzikirState.initial(now: (nowProvider ?? DateTime.now)())) {
+  })  : _prayerRepository = prayerRepository,
+        _nowProvider = nowProvider ?? DateTime.now,
+        super(
+          DzikirState.initial(
+            now: (nowProvider ?? DateTime.now)(),
+            todaySchedule: initialSchedule,
+          ),
+        ) {
     if (autoLoad) {
-      Future.microtask(() => loadPeriod(state.period));
+      Future.microtask(() => _loadInitialWithPrayerSchedule());
+    }
+  }
+
+  Future<void> _loadInitialWithPrayerSchedule() async {
+    await loadPeriod(state.period);
+    if (!mounted) return;
+    await _syncScheduleAndPeriod(forceResetManual: false);
+  }
+
+  Future<void> syncPeriodWithCurrentTime({
+    DailyPrayerSchedule? latestSchedule,
+  }) async {
+    await _syncScheduleAndPeriod(
+      overrideSchedule: latestSchedule,
+      forceResetManual: true,
+    );
+  }
+
+  Future<void> _syncScheduleAndPeriod({
+    DailyPrayerSchedule? overrideSchedule,
+    required bool forceResetManual,
+  }) async {
+    if (!mounted) return;
+    if (forceResetManual) {
+      _hasManualPeriodSelection = false;
+    }
+
+    var resolvedSchedule = overrideSchedule ?? state.todaySchedule;
+    if (resolvedSchedule == null && _prayerRepository != null) {
+      try {
+        final now = _nowProvider();
+        final city = await _prayerRepository.getSelectedCity();
+        resolvedSchedule = await _prayerRepository.getScheduleForDate(
+          city.id,
+          now,
+        );
+      } catch (_) {
+        // Offline / tanpa jadwal shalat tersimpan tetap lanjut dengan fallback jam.
+      }
+    }
+
+    if (!mounted) return;
+    if (resolvedSchedule != null) {
+      state = state.copyWith(todaySchedule: resolvedSchedule);
+    }
+
+    if (_hasManualPeriodSelection) return;
+    final expectedPeriod = resolveDzikirPeriodForSchedule(
+      _nowProvider(),
+      schedule: resolvedSchedule ?? state.todaySchedule,
+    );
+    if (expectedPeriod != state.period) {
+      await loadPeriod(expectedPeriod);
     }
   }
 
@@ -159,6 +235,7 @@ class DzikirNotifier extends StateNotifier<DzikirState> {
   }
 
   void switchPeriod(DzikirPeriod period) {
+    _hasManualPeriodSelection = true;
     if (state.period == period && state.items.isNotEmpty) return;
     loadPeriod(period);
   }
@@ -285,5 +362,9 @@ class DzikirNotifier extends StateNotifier<DzikirState> {
 
 final dzikirProvider =
     StateNotifierProvider<DzikirNotifier, DzikirState>((ref) {
-  return DzikirNotifier(ref.watch(dzikirRepositoryProvider));
+  return DzikirNotifier(
+    ref.watch(dzikirRepositoryProvider),
+    prayerRepository: ref.watch(prayerRepositoryProvider),
+    initialSchedule: ref.read(prayerProvider).todaySchedule,
+  );
 });

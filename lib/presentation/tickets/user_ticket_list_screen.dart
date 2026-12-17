@@ -13,6 +13,7 @@ import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
 import '../widgets/custom_bottom_nav.dart';
 import '../widgets/pagination_footer.dart';
 import 'providers/user_ticket_provider.dart';
+import 'widgets/pending_ticket_queue_section.dart';
 import 'widgets/report_return_asset_sheet.dart';
 import 'widgets/ticket_card.dart';
 
@@ -295,8 +296,10 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
       }
     });
     final ticketState = ref.watch(userTicketProvider);
+    final pendingQueue = ref.watch(pendingTicketsProvider);
     final notifier = ref.read(userTicketProvider.notifier);
     final isFacilityTab = notifier.currentTab == 'peminjaman_fasilitas';
+    final showOfflineQueue = !isFacilityTab && pendingQueue.isNotEmpty;
 
     return Scaffold(
       resizeToAvoidBottomInset: true,
@@ -511,11 +514,22 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
             child: ticketState.when(
               loading: () =>
                   const TicketListSkeleton(count: 4, showHeader: false),
-              error: (error, stack) => AppErrorView(
-                error: error,
-                fullPage: false,
-                onRetry: () => ref.read(userTicketProvider.notifier).refresh(),
-                onLogin: () => SessionManager.instance.forceReLogin(),
+              error: (error, stack) => Column(
+                children: [
+                  if (showOfflineQueue)
+                    const PendingTicketQueueSection(
+                      padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                    ),
+                  Expanded(
+                    child: AppErrorView(
+                      error: error,
+                      fullPage: false,
+                      onRetry: () =>
+                          ref.read(userTicketProvider.notifier).refresh(),
+                      onLogin: () => SessionManager.instance.forceReLogin(),
+                    ),
+                  ),
+                ],
               ),
               data: (tickets) {
                 final filteredTickets = _getFilteredTickets(tickets);
@@ -527,23 +541,34 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
                         ref.read(userTicketProvider.notifier).refresh(),
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.only(
+                        bottom: bottomNavScrollClearance(context),
+                      ),
                       children: [
+                        if (showOfflineQueue)
+                          const PendingTicketQueueSection(
+                            padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          ),
                         SizedBox(
-                          height: MediaQuery.of(context).size.height * 0.45,
+                          height: MediaQuery.of(context).size.height *
+                              (showOfflineQueue ? 0.28 : 0.45),
                           child: Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Icon(Icons.inbox_outlined,
-                                    size: 64, color: Colors.grey.shade400),
-                                const SizedBox(height: 16),
+                                    size: showOfflineQueue ? 48 : 64,
+                                    color: Colors.grey.shade400),
+                                const SizedBox(height: 12),
                                 Text(
-                                  isFacilityTab
-                                      ? 'Belum ada peminjaman alat atau fasilitas'
-                                      : 'Belum ada tiket',
+                                  showOfflineQueue
+                                      ? 'Belum ada tiket terkirim di server'
+                                      : (isFacilityTab
+                                          ? 'Belum ada peminjaman alat atau fasilitas'
+                                          : 'Belum ada tiket'),
                                   style: TextStyle(
                                       color: Colors.grey.shade600,
-                                      fontSize: 16),
+                                      fontSize: showOfflineQueue ? 14 : 16),
                                 ),
                               ],
                             ),
@@ -554,6 +579,7 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
                   );
                 }
 
+                final extraQueueHeader = showOfflineQueue ? 1 : 0;
                 return RefreshIndicator(
                   onRefresh: () =>
                       ref.read(userTicketProvider.notifier).refresh(),
@@ -566,15 +592,21 @@ class _UserTicketListScreenState extends ConsumerState<UserTicketListScreen> {
                       16,
                       bottomNavScrollClearance(context),
                     ),
-                    itemCount: filteredTickets.length + 1,
+                    itemCount: filteredTickets.length + extraQueueHeader + 1,
                     itemBuilder: (context, index) {
-                      if (index == filteredTickets.length) {
+                      if (showOfflineQueue && index == 0) {
+                        return const PendingTicketQueueSection(
+                          padding: EdgeInsets.only(bottom: 12),
+                        );
+                      }
+                      final ticketIndex = index - extraQueueHeader;
+                      if (ticketIndex == filteredTickets.length) {
                         return PaginationFooter(
                           isLoading: _isLoadingMore,
                           hasMore: hasMore,
                         );
                       }
-                      final ticket = filteredTickets[index];
+                      final ticket = filteredTickets[ticketIndex];
                       return TicketCard(
                         ticket: ticket,
                         showFacilityDetails: isFacilityTab,

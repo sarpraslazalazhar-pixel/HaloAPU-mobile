@@ -58,3 +58,7 @@ flutter:
   assets:
     - assets/images/
     - assets/data/
+  fonts:
+    - family: LPMQIsepMisbah
+      fonts:
+        - asset: assets/fonts/LPMQIsepMisbah.ttf

@@ -25,6 +25,7 @@ class SessionManager extends ChangeNotifier {
   VoidCallback? onInvalidateProviders;
   VoidCallback? onResetAppLock;
   VoidCallback? onNavigateToLogin;
+  VoidCallback? onLoginSuccess;
 
   bool get isAuthenticated => _isAuthenticated;
   bool get isHandlingExpiry => _isHandlingExpiry;
@@ -39,6 +40,7 @@ class SessionManager extends ChangeNotifier {
     onInvalidateProviders = null;
     onResetAppLock = null;
     onNavigateToLogin = null;
+    onLoginSuccess = null;
   }
 
   /// Mengembalikan `true` jika [path] adalah endpoint autentikasi publik
@@ -107,6 +109,7 @@ class SessionManager extends ChangeNotifier {
     _pendingSessionMessage = null;
     _isHandlingExpiry = false;
     notifyListeners();
+    onLoginSuccess?.call();
   }
 
   /// Mengambil pesan sesi tertunda sekali pakai lalu mengosongkannya.
@@ -165,7 +168,7 @@ class SessionManager extends ChangeNotifier {
       _pendingSessionMessage = message;
       _isAuthenticated = false;
 
-      await _clearLocalSessionData();
+      await _clearLocalSessionData(preservePendingQueue: true);
       onInvalidateProviders?.call();
       notifyListeners();
 
@@ -187,20 +190,26 @@ class SessionManager extends ChangeNotifier {
     _isHandlingExpiry = false;
     _activeTransitionFuture = null;
 
-    await _clearLocalSessionData();
+    await _clearLocalSessionData(preservePendingQueue: false);
     onInvalidateProviders?.call();
     notifyListeners();
     _scheduleResetAppLock();
   }
 
-  Future<void> _clearLocalSessionData() async {
+  Future<void> _clearLocalSessionData({
+    required bool preservePendingQueue,
+  }) async {
     PushNotificationService.stopRealtimePoller();
     await SafeSecureStorage.clearSession();
     AttachmentService.clearTokenCache();
     await AttachmentService.clearDownloadedTempFiles();
     await CacheService.clear();
     await _clearHiveBoxSafely('ticket_drafts');
-    await _clearHiveBoxSafely(PendingTicketService.boxName);
+    if (preservePendingQueue) {
+      await PendingTicketService().preserveOwnedOnSessionExpired();
+    } else {
+      await PendingTicketService().clearAllForLogout();
+    }
   }
 
   Future<void> _clearHiveBoxSafely(String boxName) async {

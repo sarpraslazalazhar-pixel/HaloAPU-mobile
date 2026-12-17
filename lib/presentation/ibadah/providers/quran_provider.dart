@@ -14,6 +14,7 @@ class QuranState {
   final double arabicFontSize;
   final bool showLatin;
   final bool showTranslation;
+  final bool showTajwid;
 
   const QuranState({
     this.surahs = const [],
@@ -27,6 +28,7 @@ class QuranState {
     this.arabicFontSize = 26.0,
     this.showLatin = true,
     this.showTranslation = true,
+    this.showTajwid = true,
   });
 
   List<SurahSummary> get filteredSurahs {
@@ -65,6 +67,7 @@ class QuranState {
     double? arabicFontSize,
     bool? showLatin,
     bool? showTranslation,
+    bool? showTajwid,
   }) {
     return QuranState(
       surahs: surahs ?? this.surahs,
@@ -79,6 +82,7 @@ class QuranState {
       arabicFontSize: arabicFontSize ?? this.arabicFontSize,
       showLatin: showLatin ?? this.showLatin,
       showTranslation: showTranslation ?? this.showTranslation,
+      showTajwid: showTajwid ?? this.showTajwid,
     );
   }
 }
@@ -109,6 +113,7 @@ class QuranNotifier extends StateNotifier<QuranState> {
         _repository.getBookmarks(),
         _repository.getCachedSurahCount(),
         _repository.getApproximateCacheBytes(),
+        _repository.getDisplaySettings(),
       ]);
       if (!mounted) return;
 
@@ -117,6 +122,12 @@ class QuranNotifier extends StateNotifier<QuranState> {
       final bookmarks = results[2] as List<QuranBookmark>;
       final cachedCount = results[3] as int;
       final cacheBytes = results[4] as int;
+      final displaySettings = results[5] as ({
+        double arabicFontSize,
+        bool showLatin,
+        bool showTranslation,
+        bool showTajwid,
+      });
 
       state = state.copyWith(
         surahs: surahs,
@@ -125,6 +136,10 @@ class QuranNotifier extends StateNotifier<QuranState> {
         bookmarks: bookmarks,
         cachedSurahCount: cachedCount,
         approximateCacheBytes: cacheBytes,
+        arabicFontSize: displaySettings.arabicFontSize,
+        showLatin: displaySettings.showLatin,
+        showTranslation: displaySettings.showTranslation,
+        showTajwid: displaySettings.showTajwid,
         isLoading: false,
         errorMessage: surahs.isEmpty
             ? 'Daftar surah tidak dapat dimuat. Periksa koneksi internet Anda.'
@@ -180,16 +195,33 @@ class QuranNotifier extends StateNotifier<QuranState> {
     return !wasBookmarked;
   }
 
+  void _persistDisplaySettings() {
+    _repository.saveDisplaySettings(
+      arabicFontSize: state.arabicFontSize,
+      showLatin: state.showLatin,
+      showTranslation: state.showTranslation,
+      showTajwid: state.showTajwid,
+    );
+  }
+
   void setArabicFontSize(double size) {
     state = state.copyWith(arabicFontSize: size.clamp(22.0, 34.0));
+    _persistDisplaySettings();
   }
 
   void toggleLatin(bool value) {
     state = state.copyWith(showLatin: value);
+    _persistDisplaySettings();
   }
 
   void toggleTranslation(bool value) {
     state = state.copyWith(showTranslation: value);
+    _persistDisplaySettings();
+  }
+
+  void toggleTajwid(bool value) {
+    state = state.copyWith(showTajwid: value);
+    _persistDisplaySettings();
   }
 }
 

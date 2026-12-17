@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:halo_apu_mobile/domain/models/ibadah/dzikir_item_model.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/dzikir/widgets/interactive_tasbih_bar.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/providers/dzikir_provider.dart';
+import 'package:halo_apu_mobile/presentation/ibadah/providers/prayer_provider.dart';
 import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
 
 class DzikirScreen extends ConsumerStatefulWidget {
@@ -18,19 +19,47 @@ class DzikirScreen extends ConsumerStatefulWidget {
 
 class _DzikirScreenState extends ConsumerState<DzikirScreen> {
   late final PageController _pageController;
+  final Map<int, GlobalKey> _chipKeys = {};
   Timer? _autoAdvanceTimer;
 
   @override
   void initState() {
     super.initState();
     _pageController = PageController();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final cachedToday = ref.read(prayerProvider).todaySchedule;
+      ref
+          .read(dzikirProvider.notifier)
+          .syncPeriodWithCurrentTime(latestSchedule: cachedToday);
+    });
   }
 
   @override
   void dispose() {
     _autoAdvanceTimer?.cancel();
+    _chipKeys.clear();
     _pageController.dispose();
     super.dispose();
+  }
+
+  GlobalKey _chipKeyFor(int index) {
+    return _chipKeys.putIfAbsent(index, () => GlobalKey());
+  }
+
+  void _scrollActiveChipIntoView(int index) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final chipCtx = _chipKeys[index]?.currentContext;
+      if (chipCtx != null) {
+        Scrollable.ensureVisible(
+          chipCtx,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
 
   void _triggerHaptics(DzikirTapOutcome outcome, bool enabled) {
@@ -78,6 +107,7 @@ class _DzikirScreenState extends ConsumerState<DzikirScreen> {
   void _jumpToPage(int index) {
     _autoAdvanceTimer?.cancel();
     ref.read(dzikirProvider.notifier).setCurrentIndex(index);
+    _scrollActiveChipIntoView(index);
     if (_pageController.hasClients) {
       _pageController.animateToPage(
         index,
@@ -90,6 +120,7 @@ class _DzikirScreenState extends ConsumerState<DzikirScreen> {
   void _switchPeriod(DzikirPeriod period) {
     _autoAdvanceTimer?.cancel();
     ref.read(dzikirProvider.notifier).switchPeriod(period);
+    _scrollActiveChipIntoView(0);
     if (_pageController.hasClients) {
       _pageController.jumpToPage(0);
     }
@@ -210,25 +241,48 @@ class _DzikirScreenState extends ConsumerState<DzikirScreen> {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      Text(
-                        '${state.completedCount} dari ${state.items.length} selesai',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF00768C),
+                      Expanded(
+                        child: Text(
+                          '${state.completedCount} dari ${state.items.length} selesai',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: Color(0xFF00768C),
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      Text(
-                        'Bacaan ${state.currentIndex + 1}/${state.items.length}',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: Color(0xFF64748B),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '${state.period == DzikirPeriod.pagi ? 'Pagi' : 'Petang'} • ${state.currentIndex + 1}/${state.items.length}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF64748B),
+                          ),
                         ),
                       ),
                     ],
                   ),
+                  if (state.todaySchedule != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      state.period == DzikirPeriod.pagi
+                          ? 'Otomatis sesuai Subuh (${state.todaySchedule!.subuh}) – Ashar (${state.todaySchedule!.ashar})'
+                          : 'Otomatis mulai Ashar (${state.todaySchedule!.ashar}) – Subuh',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 5),
                   ClipRRect(
                     borderRadius: BorderRadius.circular(999),
@@ -244,63 +298,70 @@ class _DzikirScreenState extends ConsumerState<DzikirScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    height: 32,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: state.items.length,
-                      separatorBuilder: (_, __) => const SizedBox(width: 6),
-                      itemBuilder: (context, index) {
-                        final item = state.items[index];
-                        final isDone = state.isItemDone(item);
-                        final isActive = index == state.currentIndex;
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (var index = 0; index < state.items.length; index++) ...[
+                          if (index > 0) const SizedBox(width: 6),
+                          Builder(
+                            builder: (ctx) {
+                              final item = state.items[index];
+                              final isDone = state.isItemDone(item);
+                              final isActive = index == state.currentIndex;
+                              final shortLabel =
+                                  item.shortTitleFor(state.period);
 
-                        return GestureDetector(
-                          onTap: () => _jumpToPage(index),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: isDone
-                                  ? const Color(0xFF10B981)
-                                  : isActive
-                                      ? const Color(0xFF00768C)
-                                      : const Color(0xFFF1F5F9),
-                              borderRadius: BorderRadius.circular(999),
-                              border: isActive && isDone
-                                  ? Border.all(
-                                      color: const Color(0xFF065F46),
-                                      width: 1.5,
-                                    )
-                                  : null,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  'No. ${index + 1}',
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: (isDone || isActive)
-                                        ? Colors.white
-                                        : const Color(0xFF475569),
+                              return GestureDetector(
+                                key: _chipKeyFor(index),
+                                onTap: () => _jumpToPage(index),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 11, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: isDone
+                                        ? const Color(0xFF10B981)
+                                        : isActive
+                                            ? const Color(0xFF00768C)
+                                            : const Color(0xFFF1F5F9),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: isActive && isDone
+                                        ? Border.all(
+                                            color: const Color(0xFF065F46),
+                                            width: 1.5,
+                                          )
+                                        : null,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '${index + 1}. $shortLabel',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: (isDone || isActive)
+                                              ? Colors.white
+                                              : const Color(0xFF475569),
+                                        ),
+                                      ),
+                                      if (isDone) ...[
+                                        const SizedBox(width: 4),
+                                        const Icon(
+                                          Icons.check_rounded,
+                                          size: 13,
+                                          color: Colors.white,
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                 ),
-                                if (isDone) ...[
-                                  const SizedBox(width: 4),
-                                  const Icon(
-                                    Icons.check_rounded,
-                                    size: 13,
-                                    color: Colors.white,
-                                  ),
-                                ],
-                              ],
-                            ),
+                              );
+                            },
                           ),
-                        );
-                      },
+                        ],
+                      ],
                     ),
                   ),
                 ],
@@ -372,6 +433,7 @@ class _DzikirScreenState extends ConsumerState<DzikirScreen> {
                         onPageChanged: (index) {
                           _autoAdvanceTimer?.cancel();
                           notifier.setCurrentIndex(index);
+                          _scrollActiveChipIntoView(index);
                         },
                         itemBuilder: (context, index) {
                           final item = state.items[index];
@@ -482,24 +544,31 @@ class _SegmentButton extends StatelessWidget {
                 ]
               : null,
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 16,
-              color: selected ? Colors.white : const Color(0xFF64748B),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
                 color: selected ? Colors.white : const Color(0xFF64748B),
               ),
-            ),
-          ],
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? Colors.white : const Color(0xFF64748B),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -534,9 +603,12 @@ class _DzikirReadingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDone = currentCount >= item.targetCount;
+    final itemTitle = item.titleFor(period);
+    final itemCountNote = item.countNoteFor(period);
     final arabicText = item.arabicFor(period);
     final latinText = item.latinFor(period);
     final translationText = item.translationFor(period);
+    final isPagi = period == DzikirPeriod.pagi;
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -565,8 +637,10 @@ class _DzikirReadingCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Container(
                     padding:
@@ -584,7 +658,42 @@ class _DzikirReadingCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      item.category,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF334155),
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: isPagi
+                          ? const Color(0xFFFEF3C7)
+                          : const Color(0xFFEEF2FF),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      isPagi ? 'Pagi' : 'Petang',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isPagi
+                            ? const Color(0xFFB45309)
+                            : const Color(0xFF4338CA),
+                      ),
+                    ),
+                  ),
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -607,18 +716,11 @@ class _DzikirReadingCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const Spacer(),
-                  if (index < totalItems - 1)
-                    const Icon(
-                      Icons.swipe_left_rounded,
-                      size: 16,
-                      color: Color(0xFFCBD5E1),
-                    ),
                 ],
               ),
               const SizedBox(height: 10),
               Text(
-                item.title,
+                itemTitle,
                 style: const TextStyle(
                   fontSize: 16.5,
                   fontWeight: FontWeight.w800,
@@ -626,10 +728,10 @@ class _DzikirReadingCard extends StatelessWidget {
                   letterSpacing: -0.2,
                 ),
               ),
-              if (item.countNote != null && item.countNote!.isNotEmpty) ...[
+              if (itemCountNote != null && itemCountNote.isNotEmpty) ...[
                 const SizedBox(height: 6),
                 Text(
-                  item.countNote!,
+                  itemCountNote,
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,

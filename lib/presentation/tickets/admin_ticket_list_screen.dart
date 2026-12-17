@@ -14,6 +14,7 @@ import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import '../widgets/custom_bottom_nav.dart';
 import 'providers/admin_ticket_provider.dart';
 import 'widgets/handover_asset_sheet.dart';
+import 'widgets/pending_ticket_queue_section.dart';
 import 'widgets/report_return_asset_sheet.dart';
 import 'widgets/return_asset_sheet.dart';
 import 'widgets/ticket_card.dart';
@@ -636,39 +637,69 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
           Expanded(
             child: ticketState.when(
               loading: () => const TicketListSkeleton(count: 4, showHeader: false),
-              error: (error, stack) => AppErrorView(
-                error: error,
-                fullPage: false,
-                onRetry: () => ref.read(adminTicketProvider.notifier).refresh(),
-                onLogin: () => SessionManager.instance.forceReLogin(),
-              ),
+              error: (error, stack) {
+                final showOfflineQueue = effectiveTab == 'saya_ajukan' &&
+                    ref.watch(pendingTicketsProvider).isNotEmpty;
+                return Column(
+                  children: [
+                    if (showOfflineQueue)
+                      const PendingTicketQueueSection(
+                        padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                      ),
+                    Expanded(
+                      child: AppErrorView(
+                        error: error,
+                        fullPage: false,
+                        onRetry: () => ref.read(adminTicketProvider.notifier).refresh(),
+                        onLogin: () => SessionManager.instance.forceReLogin(),
+                      ),
+                    ),
+                  ],
+                );
+              },
               data: (tickets) {
                 final filteredTickets = _getFilteredTickets(tickets);
                 final hasMore = ref.read(adminTicketProvider.notifier).hasMore;
+                final showOfflineQueue = effectiveTab == 'saya_ajukan' &&
+                    ref.watch(pendingTicketsProvider).isNotEmpty;
 
                 if (filteredTickets.isEmpty) {
                   return RefreshIndicator(
                     onRefresh: () => ref.read(adminTicketProvider.notifier).refresh(),
                     child: ListView(
                       physics: const AlwaysScrollableScrollPhysics(),
+                      padding: EdgeInsets.only(
+                        bottom: bottomNavScrollClearance(context),
+                      ),
                       children: [
+                        if (showOfflineQueue)
+                          const PendingTicketQueueSection(
+                            padding: EdgeInsets.fromLTRB(16, 12, 16, 16),
+                          ),
                         SizedBox(
-                          height: MediaQuery.of(context).size.height * 0.5,
+                          height: MediaQuery.of(context).size.height *
+                              (showOfflineQueue ? 0.28 : 0.5),
                           child: Center(
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(Icons.inbox_outlined, size: 64, color: Colors.grey.shade400),
-                                const SizedBox(height: 16),
+                                Icon(Icons.inbox_outlined,
+                                    size: showOfflineQueue ? 48 : 64,
+                                    color: Colors.grey.shade400),
+                                const SizedBox(height: 12),
                                 Text(
-                                  effectiveTab == 'saya_ajukan'
-                                      ? 'Belum ada tiket yang Anda ajukan'
-                                      : (isLoanTab
-                                          ? (isPersonalFacilityTab
-                                              ? 'Belum ada peminjaman alat atau fasilitas'
-                                              : 'Belum ada tiket peminjaman alat pada tahap ini')
-                                          : 'Belum ada tiket di unit ini'),
-                                  style: TextStyle(color: Colors.grey.shade600, fontSize: 16),
+                                  showOfflineQueue
+                                      ? 'Belum ada tiket terkirim di server'
+                                      : (effectiveTab == 'saya_ajukan'
+                                          ? 'Belum ada tiket yang Anda ajukan'
+                                          : (isLoanTab
+                                              ? (isPersonalFacilityTab
+                                                  ? 'Belum ada peminjaman alat atau fasilitas'
+                                                  : 'Belum ada tiket peminjaman alat pada tahap ini')
+                                              : 'Belum ada tiket di unit ini')),
+                                  style: TextStyle(
+                                      color: Colors.grey.shade600,
+                                      fontSize: showOfflineQueue ? 14 : 16),
                                 ),
                               ],
                             ),
@@ -679,6 +710,7 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                   );
                 }
 
+                final extraQueueHeader = showOfflineQueue ? 1 : 0;
                 return RefreshIndicator(
                   onRefresh: () => ref.read(adminTicketProvider.notifier).refresh(),
                   color: const Color(0xFF00B8D9),
@@ -690,15 +722,21 @@ class _AdminTicketListScreenState extends ConsumerState<AdminTicketListScreen> {
                       16,
                       bottomNavScrollClearance(context),
                     ),
-                    itemCount: filteredTickets.length + 1,
+                    itemCount: filteredTickets.length + extraQueueHeader + 1,
                     itemBuilder: (context, index) {
-                      if (index == filteredTickets.length) {
+                      if (showOfflineQueue && index == 0) {
+                        return const PendingTicketQueueSection(
+                          padding: EdgeInsets.only(bottom: 12),
+                        );
+                      }
+                      final ticketIndex = index - extraQueueHeader;
+                      if (ticketIndex == filteredTickets.length) {
                         return PaginationFooter(
                           isLoading: _isLoadingMore,
                           hasMore: hasMore,
                         );
                       }
-                      final ticket = filteredTickets[index];
+                      final ticket = filteredTickets[ticketIndex];
                       final isLoanItem = ticket.isEquipmentLoan;
                       final showLoanDetails = isLoanTab && isLoanItem;
                       final showFacilityDetails = ticket.hasBooking &&

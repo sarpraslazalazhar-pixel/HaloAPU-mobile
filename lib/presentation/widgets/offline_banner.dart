@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/services/pending_ticket_service.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
+import 'package:halo_apu_mobile/domain/models/pending_ticket_model.dart';
+import 'package:halo_apu_mobile/presentation/tickets/widgets/pending_ticket_queue_section.dart';
 
 /// Banner tipis indikator status koneksi (offline / sinyal lemah) & antrian tiket.
 class OfflineBanner extends ConsumerStatefulWidget {
@@ -21,7 +25,9 @@ class _OfflineBannerState extends ConsumerState<OfflineBanner> {
   Widget build(BuildContext context) {
     final isOnline = ref.watch(connectivityProvider);
     final quality = ref.watch(networkQualityProvider);
-    final pending = ref.watch(pendingTicketCountProvider);
+    final pendingCount = ref.watch(pendingTicketCountProvider);
+    final queuedItems = ref.watch(pendingTicketsProvider);
+    final pending = math.max(pendingCount, queuedItems.length);
 
     final offline = !isOnline;
     final slow = isOnline && quality == NetworkQuality.slow;
@@ -29,6 +35,14 @@ class _OfflineBannerState extends ConsumerState<OfflineBanner> {
     if (!offline && !slow && pending == 0) {
       return const SizedBox.shrink();
     }
+
+    final failedCount = queuedItems
+        .where((i) => i.status == PendingTicketStatus.failed)
+        .length;
+    final authCount = queuedItems
+        .where((i) => i.status == PendingTicketStatus.authRequired)
+        .length;
+    final retryableCount = math.max(0, pending - failedCount - authCount);
 
     late final Color bgColor;
     late final IconData icon;
@@ -46,10 +60,16 @@ class _OfflineBannerState extends ConsumerState<OfflineBanner> {
       text = pending > 0
           ? 'Sinyal lemah • $pending tiket siap dikirim otomatis'
           : 'Sinyal internet lemah • Memuat data secara bertahap';
+    } else if (failedCount > 0 && retryableCount == 0) {
+      bgColor = AppTheme.danger;
+      icon = Icons.error_outline_rounded;
+      text = '$failedCount tiket antrean gagal terkirim • Perlu ditinjau';
     } else {
       bgColor = AppTheme.oceanWater;
       icon = Icons.sync_rounded;
-      text = '$pending tiket menunggu dikirim otomatis';
+      text = failedCount > 0
+          ? '$pending tiket menunggu ($failedCount perlu ditinjau)'
+          : '$pending tiket menunggu dikirim otomatis';
     }
 
     return Material(
@@ -72,7 +92,18 @@ class _OfflineBannerState extends ConsumerState<OfflineBanner> {
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            if (!offline && pending > 0)
+            if (queuedItems.isNotEmpty)
+              TextButton(
+                onPressed: () => PendingTicketQueueSheet.show(context),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: const Text('Lihat'),
+              ),
+            if (!offline && retryableCount > 0)
               TextButton(
                 onPressed: _sending ? null : _flushNow,
                 style: TextButton.styleFrom(
@@ -83,7 +114,7 @@ class _OfflineBannerState extends ConsumerState<OfflineBanner> {
                 ),
                 child: Text(_sending ? 'Mengirim…' : 'Kirim'),
               )
-            else if (widget.onRetry != null)
+            else if (widget.onRetry != null && queuedItems.isEmpty)
               TextButton(
                 onPressed: () {
                   ref.read(connectivityProvider.notifier).checkNow();

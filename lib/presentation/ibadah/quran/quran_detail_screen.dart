@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:halo_apu_mobile/core/utils/quran_tajwid_parser.dart';
 import 'package:halo_apu_mobile/domain/models/ibadah/quran_models.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/providers/quran_provider.dart';
 import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
@@ -72,11 +72,24 @@ class _QuranDetailScreenState extends ConsumerState<QuranDetailScreen> {
   void _showDisplaySettingsSheet() {
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => const _QuranDisplaySettingsSheet(),
+    );
+  }
+
+  void _showTajwidLegendSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => const _TajwidLegendSheet(),
     );
   }
 
@@ -169,6 +182,15 @@ class _QuranDetailScreenState extends ConsumerState<QuranDetailScreen> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Panduan Warna Tajwid',
+            onPressed: _showTajwidLegendSheet,
+            icon: const Icon(
+              Icons.palette_outlined,
+              size: 21,
+              color: Color(0xFF00768C),
+            ),
+          ),
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: TextButton(
@@ -279,6 +301,7 @@ class _QuranDetailScreenState extends ConsumerState<QuranDetailScreen> {
                   arabicFontSize: quranState.arabicFontSize,
                   showLatin: quranState.showLatin,
                   showTranslation: quranState.showTranslation,
+                  showTajwid: quranState.showTajwid,
                   onMarkLastRead: () => _markLastRead(summary, ayah),
                   onToggleBookmark: () => _toggleBookmark(summary, ayah),
                   onCopy: () => _copyAyah(summary, ayah),
@@ -320,7 +343,11 @@ class _SurahDecorativeHeader extends StatelessWidget {
         children: [
           Text(
             summary.nama,
-            style: _safeArabicStyle(fontSize: 28, color: Colors.white),
+            style: quranArabicTextStyle(
+              fontSize: 28,
+              color: Colors.white,
+              height: 1.85,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -350,7 +377,11 @@ class _SurahDecorativeHeader extends StatelessWidget {
               child: Text(
                 'بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ',
                 textAlign: TextAlign.center,
-                style: _safeArabicStyle(fontSize: 24, color: Colors.white),
+                style: quranArabicTextStyle(
+                  fontSize: 24,
+                  color: Colors.white,
+                  height: 1.95,
+                ),
               ),
             ),
           ],
@@ -368,6 +399,7 @@ class _AyahCard extends StatelessWidget {
   final double arabicFontSize;
   final bool showLatin;
   final bool showTranslation;
+  final bool showTajwid;
   final VoidCallback onMarkLastRead;
   final VoidCallback onToggleBookmark;
   final VoidCallback onCopy;
@@ -380,6 +412,7 @@ class _AyahCard extends StatelessWidget {
     required this.arabicFontSize,
     required this.showLatin,
     required this.showTranslation,
+    required this.showTajwid,
     required this.onMarkLastRead,
     required this.onToggleBookmark,
     required this.onCopy,
@@ -490,10 +523,13 @@ class _AyahCard extends StatelessWidget {
           const SizedBox(height: 12),
           Directionality(
             textDirection: TextDirection.rtl,
-            child: Text(
-              ayah.teksArab,
+            child: Text.rich(
+              buildTajwidTextSpan(
+                arabicText: ayah.teksArab,
+                baseStyle: quranArabicTextStyle(fontSize: arabicFontSize),
+                showTajwid: showTajwid,
+              ),
               textAlign: TextAlign.right,
-              style: _safeArabicStyle(fontSize: arabicFontSize),
             ),
           ),
           if (showLatin && ayah.teksLatin.isNotEmpty) ...[
@@ -617,13 +653,53 @@ class _QuranDisplaySettingsSheet extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 14),
-            const Text(
-              'Tampilan Ayat Al-Qur\'an',
-              style: TextStyle(
-                fontSize: 16.5,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF0F172A),
-              ),
+            Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tampilan Ayat Al-Qur\'an',
+                        style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w800,
+                          color: Color(0xFF0F172A),
+                        ),
+                      ),
+                      SizedBox(height: 2),
+                      Text(
+                        'Font LPMQ Isep Misbah (Kemenag RI)',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF00768C),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    showModalBottomSheet<void>(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.white,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius:
+                            BorderRadius.vertical(top: Radius.circular(24)),
+                      ),
+                      builder: (_) => const _TajwidLegendSheet(),
+                    );
+                  },
+                  icon: const Icon(Icons.palette_outlined, size: 17),
+                  label: const Text('Panduan'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: const Color(0xFF00768C),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 12),
             Row(
@@ -654,6 +730,18 @@ class _QuranDisplaySettingsSheet extends ConsumerWidget {
               divisions: 12,
               activeColor: const Color(0xFF00768C),
               onChanged: notifier.setArabicFontSize,
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Warna Hukum Tajwid',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              subtitle: const Text(
+                'Tandai Ghunnah, Ikhfa, Idgham, Iqlab, Mim Sukun, Qalqalah, Mad',
+                style: TextStyle(fontSize: 11.5, color: Color(0xFF64748B)),
+              ),
+              activeTrackColor: const Color(0xFF00768C),
+              value: state.showTajwid,
+              onChanged: notifier.toggleTajwid,
             ),
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
@@ -714,30 +802,150 @@ class _SurahDetailSkeleton extends StatelessWidget {
   }
 }
 
-TextStyle _safeArabicStyle({
-  required double fontSize,
-  Color color = const Color(0xFF0F172A),
-}) {
-  final fallback = TextStyle(
-    fontSize: fontSize,
-    height: 1.95,
-    color: color,
-    fontFamily: 'serif',
-    fontFamilyFallback: const ['Amiri', 'Noto Naskh Arabic', 'serif'],
-  );
-  if (!GoogleFonts.config.allowRuntimeFetching) {
-    return fallback;
-  }
-  try {
-    return GoogleFonts.amiri(
-      textStyle: fallback,
-      fontSize: fontSize,
-      height: 1.95,
-      color: color,
-    ).copyWith(
-      fontFamilyFallback: const ['serif', 'Noto Naskh Arabic'],
+class _TajwidLegendSheet extends StatelessWidget {
+  const _TajwidLegendSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.78;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const SizedBox(height: 14),
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFCBD5E1),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Panduan Warna Hukum Tajwid',
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w800,
+                            color: Color(0xFF0F172A),
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Mushaf LPMQ Isep Misbah Standar Kemenag RI',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF64748B),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Tutup',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close_rounded, color: Color(0xFF64748B)),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                itemCount: kTajwidLegendItems.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 10),
+                itemBuilder: (context, index) {
+                  final item = kTajwidLegendItems[index];
+                  return Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: item.badgeBg,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: item.color,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    item.label,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: item.badgeText,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Spacer(),
+                            Directionality(
+                              textDirection: TextDirection.rtl,
+                              child: Text.rich(
+                                buildTajwidTextSpan(
+                                  arabicText: item.sampleArabic,
+                                  baseStyle: quranArabicTextStyle(
+                                    fontSize: 19,
+                                    height: 1.7,
+                                  ),
+                                  showTajwid: true,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          item.summary,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFF475569),
+                            height: 1.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
     );
-  } catch (_) {
-    return fallback;
   }
 }

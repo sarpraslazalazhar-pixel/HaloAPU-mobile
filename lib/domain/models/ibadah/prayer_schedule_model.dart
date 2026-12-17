@@ -1,3 +1,5 @@
+import 'dzikir_item_model.dart';
+
 class PrayerCity {
   final String id;
   final String lokasi;
@@ -191,13 +193,48 @@ class DailyPrayerSchedule {
     );
   }
 
-  static DateTime? _parseTimeOnDate(String hhmm, DateTime baseDate) {
+  static int? parseMinutes(String hhmm) {
     final parts = hhmm.trim().split(':');
     if (parts.length < 2) return null;
     final hour = int.tryParse(parts[0]);
     final minute = int.tryParse(parts[1]);
     if (hour == null || minute == null) return null;
     if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
-    return DateTime(baseDate.year, baseDate.month, baseDate.day, hour, minute);
+    return hour * 60 + minute;
   }
+
+  static DateTime? _parseTimeOnDate(String hhmm, DateTime baseDate) {
+    final minutesOfDay = parseMinutes(hhmm);
+    if (minutesOfDay == null) return null;
+    return DateTime(
+      baseDate.year,
+      baseDate.month,
+      baseDate.day,
+      minutesOfDay ~/ 60,
+      minutesOfDay % 60,
+    );
+  }
+}
+
+/// Menentukan periode Dzikir Pagi vs Petang berdasarkan waktu Subuh & Ashar
+/// pada jadwal shalat hari ini (fallback 04:00-15:00 bila jadwal belum tersedia).
+DzikirPeriod resolveDzikirPeriodForSchedule(
+  DateTime now, {
+  DailyPrayerSchedule? schedule,
+}) {
+  final nowMinutes = now.hour * 60 + now.minute;
+  if (schedule != null) {
+    final subuhMinutes = DailyPrayerSchedule.parseMinutes(schedule.subuh);
+    final asharMinutes = DailyPrayerSchedule.parseMinutes(schedule.ashar);
+    if (subuhMinutes != null &&
+        asharMinutes != null &&
+        asharMinutes > subuhMinutes) {
+      return (nowMinutes >= subuhMinutes && nowMinutes < asharMinutes)
+          ? DzikirPeriod.pagi
+          : DzikirPeriod.petang;
+    }
+  }
+  return (now.hour >= 4 && now.hour < 15)
+      ? DzikirPeriod.pagi
+      : DzikirPeriod.petang;
 }

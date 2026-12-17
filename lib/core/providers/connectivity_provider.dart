@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:halo_apu_mobile/core/services/pending_ticket_service.dart';
+import 'package:halo_apu_mobile/domain/models/pending_ticket_model.dart';
 
 /// Kualitas koneksi aktif agar UI bisa memberi umpan balik saat sinyal lemah/offline.
 enum NetworkQuality { online, slow, offline }
@@ -50,12 +53,39 @@ class NetworkStatus {
 }
 
 class ConnectivityNotifier extends StateNotifier<bool> {
+  static const Duration retryInterval = Duration(seconds: 45);
+
   final Future<void> Function()? _onQueueSynced;
+  Timer? _retryTimer;
 
   ConnectivityNotifier({Future<void> Function()? onQueueSynced})
       : _onQueueSynced = onQueueSynced,
         super(true) {
+    PendingTicketService.queueNotifier.addListener(_onQueueChanged);
     _initConnectivity();
+  }
+
+  void _onQueueChanged() {
+    if (!mounted) return;
+    _syncRetryTimer();
+  }
+
+  void _syncRetryTimer() {
+    final shouldRetryPeriodically =
+        mounted && state && PendingTicketService().hasRetryableItems;
+    if (!shouldRetryPeriodically) {
+      _retryTimer?.cancel();
+      _retryTimer = null;
+      return;
+    }
+    if (_retryTimer != null && _retryTimer!.isActive) return;
+    _retryTimer = Timer.periodic(retryInterval, (_) async {
+      if (!mounted || !state || !PendingTicketService().hasRetryableItems) {
+        _syncRetryTimer();
+        return;
+      }
+      await _flushPendingIfAny();
+    });
   }
 
   Future<void> _flushPendingIfAny() async {
@@ -63,6 +93,7 @@ class ConnectivityNotifier extends StateNotifier<bool> {
     if (synced > 0) {
       await _onQueueSynced?.call();
     }
+    _syncRetryTimer();
   }
 
   Future<void> _initConnectivity() async {
@@ -75,6 +106,7 @@ class ConnectivityNotifier extends StateNotifier<bool> {
         await _flushPendingIfAny();
       }
     } catch (_) {}
+    _syncRetryTimer();
 
     Connectivity().onConnectivityChanged.listen(
       (results) async {
@@ -82,7 +114,8 @@ class ConnectivityNotifier extends StateNotifier<bool> {
         final wasOffline = !state;
         NetworkStatus.setConnectivityOnline(online);
         if (mounted) state = online;
-        if (online && (wasOffline || PendingTicketService().pendingCount > 0)) {
+        _syncRetryTimer();
+        if (online && (wasOffline || PendingTicketService().hasRetryableItems)) {
           await _flushPendingIfAny();
         }
       },
@@ -92,20 +125,29 @@ class ConnectivityNotifier extends StateNotifier<bool> {
     );
   }
 
-  /// Pengecekan konektivitas manual ketika pengguna menekan tombol "Muat Ulang".
+  /// Pengecekan konektivitas manual atau saat app kembali aktif (`resumed`).
   Future<bool> checkNow() async {
     try {
       final results = await Connectivity().checkConnectivity();
       final isOnline = !results.contains(ConnectivityResult.none);
       NetworkStatus.setConnectivityOnline(isOnline);
       if (mounted) state = isOnline;
-      if (isOnline && PendingTicketService().pendingCount > 0) {
+      _syncRetryTimer();
+      if (isOnline && PendingTicketService().hasRetryableItems) {
         await _flushPendingIfAny();
       }
       return isOnline;
     } catch (_) {
       return state;
     }
+  }
+
+  @override
+  void dispose() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    PendingTicketService.queueNotifier.removeListener(_onQueueChanged);
+    super.dispose();
   }
 }
 
@@ -158,4 +200,28 @@ class PendingTicketCountNotifier extends StateNotifier<int> {
 final pendingTicketCountProvider =
     StateNotifierProvider<PendingTicketCountNotifier, int>(
   (ref) => PendingTicketCountNotifier(),
+);
+
+class PendingTicketsNotifier extends StateNotifier<List<PendingTicketItem>> {
+  PendingTicketsNotifier()
+      : super(PendingTicketService.queueNotifier.value) {
+    PendingTicketService.queueNotifier.addListener(_sync);
+  }
+
+  void _sync() {
+    if (mounted) {
+      state = PendingTicketService.queueNotifier.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    PendingTicketService.queueNotifier.removeListener(_sync);
+    super.dispose();
+  }
+}
+
+final pendingTicketsProvider =
+    StateNotifierProvider<PendingTicketsNotifier, List<PendingTicketItem>>(
+  (ref) => PendingTicketsNotifier(),
 );

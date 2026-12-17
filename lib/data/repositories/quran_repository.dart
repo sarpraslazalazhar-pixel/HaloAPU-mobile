@@ -20,6 +20,7 @@ class QuranRepository {
   static const String _lruIndexPrefsKey = 'quran_lru_index';
   static const String _lastReadPrefsKey = 'quran_last_read';
   static const String _bookmarksPrefsKey = 'quran_bookmarks';
+  static const String _displaySettingsPrefsKey = 'quran_display_settings';
 
   final Dio _dio;
 
@@ -193,6 +194,63 @@ class QuranRepository {
       jsonEncode(updated.map((b) => b.toJson()).toList()),
     );
     return updated;
+  }
+
+  Future<({double arabicFontSize, bool showLatin, bool showTranslation, bool showTajwid})>
+      getDisplaySettings() async {
+    const defaults = (
+      arabicFontSize: 26.0,
+      showLatin: true,
+      showTranslation: true,
+      showTajwid: true,
+    );
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_displaySettingsPrefsKey);
+      if (raw == null || raw.isEmpty) return defaults;
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        final rawSize = decoded['arabicFontSize'];
+        final fontSize = rawSize is num
+            ? rawSize.toDouble().clamp(22.0, 34.0)
+            : defaults.arabicFontSize;
+        return (
+          arabicFontSize: fontSize,
+          showLatin: decoded['showLatin'] is bool
+              ? decoded['showLatin'] as bool
+              : defaults.showLatin,
+          showTranslation: decoded['showTranslation'] is bool
+              ? decoded['showTranslation'] as bool
+              : defaults.showTranslation,
+          showTajwid: decoded['showTajwid'] is bool
+              ? decoded['showTajwid'] as bool
+              : defaults.showTajwid,
+        );
+      }
+    } catch (_) {}
+    return defaults;
+  }
+
+  Future<void> saveDisplaySettings({
+    required double arabicFontSize,
+    required bool showLatin,
+    required bool showTranslation,
+    required bool showTajwid,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _displaySettingsPrefsKey,
+        jsonEncode({
+          'arabicFontSize': arabicFontSize.clamp(22.0, 34.0),
+          'showLatin': showLatin,
+          'showTranslation': showTranslation,
+          'showTajwid': showTajwid,
+        }),
+      );
+    } catch (_) {
+      // Abaikan jika penyimpanan preferensi tidak tersedia.
+    }
   }
 
   Future<void> _touchLru(int nomor) async {

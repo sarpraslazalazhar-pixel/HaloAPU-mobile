@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:halo_apu_mobile/core/utils/quran_tajwid_parser.dart';
 import 'package:halo_apu_mobile/domain/models/ibadah/quran_models.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/providers/quran_provider.dart';
 import 'package:halo_apu_mobile/presentation/widgets/shimmer.dart';
@@ -253,6 +253,7 @@ class _QuranListScreenState extends ConsumerState<QuranListScreen>
                 ),
                 _BookmarkListTab(
                   bookmarks: state.bookmarks,
+                  showTajwid: state.showTajwid,
                   onTapBookmark: (b) => _openSurah(
                     b.surahNomor,
                     namaLatin: b.surahNamaLatin,
@@ -349,9 +350,10 @@ class _LastReadHeroCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   lastRead.surahNamaArab,
-                  style: _safeArabicStyle(
+                  style: quranArabicTextStyle(
                     fontSize: 18,
                     color: Colors.white,
+                    height: 1.7,
                   ),
                 ),
               ],
@@ -527,9 +529,10 @@ class _SurahListTab extends StatelessWidget {
                     const SizedBox(width: 10),
                     Text(
                       surah.nama,
-                      style: _safeArabicStyle(
+                      style: quranArabicTextStyle(
                         fontSize: 20,
                         color: const Color(0xFF005F73),
+                        height: 1.75,
                       ),
                     ),
                   ],
@@ -545,11 +548,13 @@ class _SurahListTab extends StatelessWidget {
 
 class _BookmarkListTab extends StatelessWidget {
   final List<QuranBookmark> bookmarks;
+  final bool showTajwid;
   final ValueChanged<QuranBookmark> onTapBookmark;
   final ValueChanged<QuranBookmark> onDeleteBookmark;
 
   const _BookmarkListTab({
     required this.bookmarks,
+    required this.showTajwid,
     required this.onTapBookmark,
     required this.onDeleteBookmark,
   });
@@ -641,12 +646,18 @@ class _BookmarkListTab extends StatelessWidget {
                   const SizedBox(height: 8),
                   Directionality(
                     textDirection: TextDirection.rtl,
-                    child: Text(
-                      bookmark.teksArab,
+                    child: Text.rich(
+                      buildTajwidTextSpan(
+                        arabicText: bookmark.teksArab,
+                        baseStyle: quranArabicTextStyle(
+                          fontSize: 20,
+                          height: 1.9,
+                        ),
+                        showTajwid: showTajwid,
+                      ),
                       textAlign: TextAlign.right,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: _safeArabicStyle(fontSize: 20),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -670,30 +681,4 @@ class _BookmarkListTab extends StatelessWidget {
   }
 }
 
-TextStyle _safeArabicStyle({
-  required double fontSize,
-  Color color = const Color(0xFF0F172A),
-}) {
-  final fallback = TextStyle(
-    fontSize: fontSize,
-    height: 1.8,
-    color: color,
-    fontFamily: 'serif',
-    fontFamilyFallback: const ['Amiri', 'Noto Naskh Arabic', 'serif'],
-  );
-  if (!GoogleFonts.config.allowRuntimeFetching) {
-    return fallback;
-  }
-  try {
-    return GoogleFonts.amiri(
-      textStyle: fallback,
-      fontSize: fontSize,
-      height: 1.8,
-      color: color,
-    ).copyWith(
-      fontFamilyFallback: const ['serif', 'Noto Naskh Arabic'],
-    );
-  } catch (_) {
-    return fallback;
-  }
-}
+

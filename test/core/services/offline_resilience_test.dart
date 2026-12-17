@@ -217,6 +217,55 @@ void main() {
       expect((fieldsOffline['data'] as List).first['label'], 'Kendala');
     });
 
+    test('TicketService.prewarmOfflineCatalog caches form fields for all sub_units when online', () async {
+      final fetchedPaths = <String>[];
+      final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+      dio.httpClientAdapter = _ScriptedHttpAdapter((options, _) async {
+        fetchedPaths.add(options.path);
+        if (options.path == '/services') {
+          return ResponseBody.fromString(
+            jsonEncode({
+              'data': [
+                {
+                  'id': 1,
+                  'nama_unit': 'IT',
+                  'sub_units': [
+                    {'id': 21, 'nama_layanan': 'Jaringan'},
+                    {'id': 22, 'nama_layanan': 'Email'},
+                  ],
+                },
+              ],
+            }),
+            200,
+            headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+          );
+        }
+        return ResponseBody.fromString(
+          jsonEncode({
+            'data': [
+              {'id': 90, 'label': 'Detail', 'tipe_field': 'teks_pendek', 'wajib': true},
+            ],
+          }),
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      });
+
+      final service = TicketService(dio: dio);
+      await service.prewarmOfflineCatalog();
+
+      expect(fetchedPaths, contains('/services'));
+      expect(fetchedPaths, contains('/services/21/fields'));
+      expect(fetchedPaths, contains('/services/22/fields'));
+      expect(CacheService.get(CacheService.formFieldsKey(21)), isNotNull);
+      expect(CacheService.get(CacheService.formFieldsKey(22)), isNotNull);
+
+      // Calling prewarm again while fresh skips extra network requests
+      fetchedPaths.clear();
+      await service.prewarmOfflineCatalog();
+      expect(fetchedPaths, isEmpty);
+    });
+
     test('MonitorRepository and NotificationRepository serve cached data offline', () async {
       var failNetwork = false;
       final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));

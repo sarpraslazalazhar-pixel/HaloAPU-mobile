@@ -128,6 +128,45 @@ void main() {
       expect(afterIsya.countdownLabel, '7j lagi');
     });
 
+    test('resolveDzikirPeriodForSchedule switches to pagi at Subuh and petang at Ashar', () {
+      expect(
+        resolveDzikirPeriodForSchedule(
+          DateTime(2026, 12, 16, 4, 10),
+          schedule: todaySchedule,
+        ),
+        DzikirPeriod.petang,
+      );
+      expect(
+        resolveDzikirPeriodForSchedule(
+          DateTime(2026, 12, 16, 4, 11),
+          schedule: todaySchedule,
+        ),
+        DzikirPeriod.pagi,
+      );
+      expect(
+        resolveDzikirPeriodForSchedule(
+          DateTime(2026, 12, 16, 15, 10),
+          schedule: todaySchedule,
+        ),
+        DzikirPeriod.pagi,
+      );
+      expect(
+        resolveDzikirPeriodForSchedule(
+          DateTime(2026, 12, 16, 15, 18),
+          schedule: todaySchedule,
+        ),
+        DzikirPeriod.petang,
+      );
+      expect(
+        resolveDzikirPeriodForSchedule(DateTime(2026, 12, 16, 15, 0)),
+        DzikirPeriod.petang,
+      );
+      expect(
+        resolveDzikirPeriodForSchedule(DateTime(2026, 12, 16, 5, 0)),
+        DzikirPeriod.pagi,
+      );
+    });
+
     test('PrayerRepository auto-prunes cached monthly schedules to at most 2 months', () async {
       final dio = Dio();
       dio.httpClientAdapter = _MockHttpAdapter((options) {
@@ -199,19 +238,28 @@ void main() {
 
       for (final item in [...pagiItems, ...petangItems]) {
         expect(item.title.trim(), isNotEmpty);
+        expect((item.shortTitle ?? '').trim(), isNotEmpty);
+        expect(item.category.trim(), isNotEmpty);
         expect(item.arabicPagi.trim(), isNotEmpty);
         expect(item.latinPagi.trim(), isNotEmpty);
         expect(item.translationPagi.trim(), isNotEmpty);
         expect(item.reference.trim(), isNotEmpty);
         expect(item.virtue.trim(), isNotEmpty);
         expect(item.targetCount, greaterThan(0));
+        expect(item.title.contains('/'), isFalse);
         expect(item.arabicPagi.contains('...'), isFalse);
         expect(item.latinPagi.contains('...'), isFalse);
         expect(item.translationPagi.contains('...'), isFalse);
       }
 
-      // Period-specific wording on #6, #7, #15
+      // Period-specific titles, short labels & wording on #6, #7, #15
       final item6 = pagiItems.firstWhere((e) => e.id == 6);
+      expect(item6.titleFor(DzikirPeriod.pagi), contains('Pagi'));
+      expect(item6.titleFor(DzikirPeriod.pagi).contains('Petang'), isFalse);
+      expect(item6.titleFor(DzikirPeriod.petang), contains('Petang'));
+      expect(item6.titleFor(DzikirPeriod.petang).contains('Pagi'), isFalse);
+      expect(item6.shortTitleFor(DzikirPeriod.pagi), 'Doa Masuk Pagi');
+      expect(item6.shortTitleFor(DzikirPeriod.petang), 'Doa Masuk Petang');
       expect(item6.arabicFor(DzikirPeriod.pagi), contains('أَصْبَحْنَا'));
       expect(item6.arabicFor(DzikirPeriod.petang), contains('أَمْسَيْنَا'));
       expect(item6.latinFor(DzikirPeriod.pagi), contains('Ashbahnaa'));
@@ -220,16 +268,27 @@ void main() {
       expect(item6.translationFor(DzikirPeriod.petang), contains('waktu petang'));
 
       final item7 = pagiItems.firstWhere((e) => e.id == 7);
+      expect(item7.shortTitleFor(DzikirPeriod.pagi), 'Doa Pertolongan Pagi');
+      expect(item7.shortTitleFor(DzikirPeriod.petang), 'Doa Pertolongan Petang');
       expect(item7.latinFor(DzikirPeriod.pagi), contains('ilaikan-nusyuur'));
       expect(item7.latinFor(DzikirPeriod.petang), contains('ilaikal-mashiir'));
 
       final item15 = pagiItems.firstWhere((e) => e.id == 15);
+      expect(item15.shortTitleFor(DzikirPeriod.pagi), 'Doa Fitrah Islam Pagi');
+      expect(item15.shortTitleFor(DzikirPeriod.petang), 'Doa Fitrah Islam Petang');
       expect(item15.latinFor(DzikirPeriod.pagi), contains('Ashbahnaa'));
       expect(item15.latinFor(DzikirPeriod.petang), contains('Amsainaa'));
 
       final item17 = pagiItems.firstWhere((e) => e.id == 17);
       expect(item17.targetCount, 10);
-      expect(item17.countNote, 'Dibaca 10x pagi & petang (atau 100x di waktu pagi)');
+      expect(
+        item17.countNoteFor(DzikirPeriod.pagi),
+        'Dibaca 10x di waktu pagi (atau 100x untuk keutamaan penuh dalam sehari)',
+      );
+      expect(
+        item17.countNoteFor(DzikirPeriod.petang),
+        'Dibaca 10x di waktu petang (keutamaan 100x khusus di waktu pagi)',
+      );
     });
 
     test('DzikirItem.isMilestone detects target, 33 multiples, and 10 multiples for target >= 30', () {
@@ -401,6 +460,19 @@ void main() {
       // Toggle removes existing bookmark
       final afterToggle = await repo.toggleBookmark(bookmark);
       expect(afterToggle, isEmpty);
+
+      // Display settings persist & clamp Arabic font size
+      await repo.saveDisplaySettings(
+        arabicFontSize: 30.0,
+        showLatin: false,
+        showTranslation: true,
+        showTajwid: false,
+      );
+      final loadedDisplay = await repo.getDisplaySettings();
+      expect(loadedDisplay.arabicFontSize, 30.0);
+      expect(loadedDisplay.showLatin, isFalse);
+      expect(loadedDisplay.showTranslation, isTrue);
+      expect(loadedDisplay.showTajwid, isFalse);
     });
   });
 }

@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math';
 import 'dart:ui';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,17 +23,21 @@ import 'providers/user_ticket_provider.dart';
 import 'providers/admin_ticket_provider.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
+import 'package:halo_apu_mobile/domain/models/pending_ticket_model.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
 import 'widgets/asset_booking_schedule_widget.dart';
 
 class CreateTicketScreen extends ConsumerStatefulWidget {
-  const CreateTicketScreen({super.key});
+  final PendingTicketItem? initialPendingTicket;
+
+  const CreateTicketScreen({super.key, this.initialPendingTicket});
 
   @override
   ConsumerState<CreateTicketScreen> createState() => _CreateTicketScreenState();
 }
 
 class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
+  static final Random _idRand = Random();
   final PageController _pageController = PageController();
   final TicketService _ticketService = TicketService();
   int _currentStep = 0;
@@ -48,13 +55,18 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   final Map<String, dynamic> _formData = {};
   final Map<String, List<XFile>> _attachmentFiles = {};
   bool _isLoadingFields = false;
+  bool _fieldsLoadFailedOffline = false;
+  int? _loadedSubUnitId;
 
   bool _hasScheduleConflict = false;
   String? _scheduleConflictMessage;
 
   // Submission state
   bool _isSubmitting = false;
+  String? _submissionQueueId;
   Timer? _draftDebounce;
+
+  bool get _isEditingQueue => widget.initialPendingTicket != null;
 
   final List<String> _stepTitles = [
     'Pilih Layanan',
@@ -66,6 +78,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   @override
   void initState() {
     super.initState();
+    _submissionQueueId = widget.initialPendingTicket?.queueId;
     _loadDraftAndServices();
   }
 
@@ -78,7 +91,60 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
 
   Future<void> _loadDraftAndServices() async {
     await _loadServices();
-    _loadDraft();
+    if (!mounted) return;
+    final pendingItem = widget.initialPendingTicket;
+    if (pendingItem != null) {
+      _hydrateFromPendingTicket(pendingItem);
+    } else {
+      _loadDraft();
+    }
+  }
+
+  void _hydrateFromPendingTicket(PendingTicketItem item) {
+    int? foundUnitIndex;
+    int? foundSubUnitIndex;
+    for (var uIdx = 0; uIdx < _units.length; uIdx++) {
+      final subUnits = _units[uIdx]['sub_units'] as List? ?? const [];
+      for (var sIdx = 0; sIdx < subUnits.length; sIdx++) {
+        final rawId = subUnits[sIdx]['id'];
+        final id = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+        if (id == item.subUnitId) {
+          foundUnitIndex = uIdx;
+          foundSubUnitIndex = sIdx;
+          break;
+        }
+      }
+      if (foundUnitIndex != null) break;
+    }
+
+    setState(() {
+      _selectedUnitIndex = foundUnitIndex;
+      _selectedSubUnitIndex = foundSubUnitIndex;
+      _formData
+        ..clear()
+        ..addAll(item.formData);
+      _attachmentFiles.clear();
+      for (final entry in item.attachments) {
+        if (!kIsWeb &&
+            entry.storedPath.isNotEmpty &&
+            !File(entry.storedPath).existsSync()) {
+          continue;
+        }
+        _attachmentFiles
+            .putIfAbsent(entry.fieldKey, () => <XFile>[])
+            .add(
+              XFile(
+                entry.storedPath,
+                name: entry.originalName,
+                mimeType: entry.mimeType,
+              ),
+            );
+      }
+    });
+
+    if (foundUnitIndex != null && foundSubUnitIndex != null) {
+      _loadFormFields(item.subUnitId, preserveFormData: true);
+    }
   }
 
   void _loadDraft() {
@@ -99,7 +165,11 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         if (draftFiles != null) {
           final Map<String, dynamic> mappedFiles = Map<String, dynamic>.from(draftFiles);
           mappedFiles.forEach((key, paths) {
-            final validFiles = (paths as List).map((p) => XFile(p.toString())).toList();
+            final validFiles = (paths as List)
+                .map((p) => p.toString())
+                .where((p) => kIsWeb || (p.isNotEmpty && File(p).existsSync()))
+                .map((p) => XFile(p))
+                .toList();
             if (validFiles.isNotEmpty) {
               _attachmentFiles[key] = validFiles;
             }
@@ -119,6 +189,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   }
 
   void _saveDraft() {
+    if (_isEditingQueue) return;
     _draftDebounce?.cancel();
     _draftDebounce = Timer(const Duration(milliseconds: 350), () {
       if (!mounted || !Hive.isBoxOpen('ticket_drafts')) return;
@@ -215,9 +286,12 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   Future<void> _loadFormFields(
     int subUnitId, {
     bool preserveFormData = false,
+    bool forceRefresh = false,
   }) async {
     final cached = CacheService.getWithMeta(CacheService.formFieldsKey(subUnitId));
     setState(() {
+      _loadedSubUnitId = subUnitId;
+      _fieldsLoadFailedOffline = false;
       if (!preserveFormData) {
         _formFields = [];
         _uploadFields = [];
@@ -234,16 +308,23 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       }
     });
 
-    if (cached != null && cached.isFresh) {
+    if (cached != null && cached.isFresh && !forceRefresh) {
       return;
     }
 
-    final result = await _ticketService.getFormFields(subUnitId);
+    final result = await _ticketService.getFormFields(
+      subUnitId,
+      forceRefresh: forceRefresh,
+    );
     if (mounted) {
       setState(() {
         _isLoadingFields = false;
         if (result['success'] == true && result['data'] is List) {
+          _fieldsLoadFailedOffline = false;
           _applyRawFormFields(result['data'] as List<dynamic>);
+        } else if (cached == null) {
+          _fieldsLoadFailedOffline =
+              result['isNetworkError'] == true || !NetworkStatus.isOnline;
         }
       });
     }
@@ -263,9 +344,16 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         _showError('Silakan pilih Jenis Layanan terlebih dahulu!');
         return;
       }
-      // Load form fields for the selected sub unit
+      // Load form fields only if switched sub unit or previous offline load failed
       final subUnit = _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!];
-      _loadFormFields(subUnit['id']);
+      final targetSubUnitId = subUnit['id'] is int
+          ? subUnit['id'] as int
+          : int.tryParse(subUnit['id']?.toString() ?? '') ?? 0;
+      if (_loadedSubUnitId != targetSubUnitId) {
+        _loadFormFields(targetSubUnitId);
+      } else if (_fieldsLoadFailedOffline) {
+        _loadFormFields(targetSubUnitId, preserveFormData: true, forceRefresh: true);
+      }
     }
 
     if (_currentStep == 1) {
@@ -330,6 +418,11 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     );
   }
 
+  String _ensureSubmissionQueueId() {
+    return _submissionQueueId ??=
+        'q_${DateTime.now().microsecondsSinceEpoch}_${_idRand.nextInt(900000) + 100000}';
+  }
+
   Future<void> _submitTicket() async {
     if (_isSubmitting) return;
     final currentSubUnit = (_selectedUnitIndex != null && _selectedSubUnitIndex != null)
@@ -346,13 +439,14 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     }
     setState(() => _isSubmitting = true);
     final payload = _buildTicketPayload();
+    final queueId = _ensureSubmissionQueueId();
 
-    // Offline: simpan ke antrian, kirim otomatis saat online
+    // Offline: simpan ke antrian persisten, kirim otomatis saat online
     if (!ref.read(connectivityProvider)) {
-      await _queueTicket(payload);
+      final saved = await _queueTicket(payload, queueId: queueId);
       if (mounted) {
         setState(() => _isSubmitting = false);
-        _finishToQueue();
+        _finishToQueue(saved);
       }
       return;
     }
@@ -362,12 +456,19 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       formData: (payload['formData'] as Map).cast<String, dynamic>(),
       priority: payload['priority'] as String,
       attachments: _attachmentFiles.isNotEmpty ? _attachmentFiles : null,
+      idempotencyKey: queueId,
     );
 
     if (mounted) {
       setState(() => _isSubmitting = false);
 
       if (result['success']) {
+        if (_isEditingQueue) {
+          await PendingTicketService().deleteItem(widget.initialPendingTicket!.queueId);
+        } else if (Hive.isBoxOpen('ticket_drafts')) {
+          Hive.box('ticket_drafts').clear();
+        }
+
         // Invalidate ticket list cache so new ticket appears immediately
         CacheService.removeByPrefix('ticket_list_');
 
@@ -386,28 +487,22 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         ref.invalidate(dashboardRepositoryProvider);
 
         if (mounted) {
-          if (Hive.isBoxOpen('ticket_drafts')) {
-            Hive.box('ticket_drafts').clear();
-          }
           await showTicketSuccessDialog(context);
           if (mounted) {
             context.pop(); // close screen
           }
         }
       } else {
+        final statusCode = result['statusCode'] as int?;
         final message = result['message']?.toString() ?? 'Gagal membuat tiket';
-        final isNetworkError = result['isNetworkError'] == true ||
-            message.contains('Koneksi') ||
-            message.contains('jaringan') ||
-            message.contains('terhubung') ||
-            message.contains('Timeout') ||
-            message.contains('Kesalahan') ||
-            message.startsWith('Kesalahan: ');
+        final shouldQueueOffline = result['isNetworkError'] == true ||
+            (statusCode != null && statusCode >= 500) ||
+            statusCode == 401;
 
-        if (isNetworkError) {
-          // Koneksi putus saat pengiriman -> antri & kirim otomatis nanti
-          await _queueTicket(payload);
-          if (mounted) _finishToQueue();
+        if (shouldQueueOffline) {
+          // Koneksi/server/sesi bermasalah saat mengirim -> simpan aman di HP
+          final saved = await _queueTicket(payload, queueId: queueId);
+          if (mounted) _finishToQueue(saved, serverUnavailable: statusCode != 401);
         } else {
           _showError(message);
         }
@@ -420,9 +515,15 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     final subUnit = unit['sub_units'][_selectedSubUnitIndex!];
 
     final Map<String, dynamic> formDataPayload = {};
+    final Map<String, String> fieldLabels = {};
     for (var field in _formFields) {
       if (_isFieldVisible(field) && _formData.containsKey(field['id'])) {
-        formDataPayload[field['id']] = _formData[field['id']];
+        final fieldId = field['id'].toString();
+        formDataPayload[fieldId] = _formData[fieldId];
+        final label = field['label']?.toString().trim() ?? '';
+        if (label.isNotEmpty) {
+          fieldLabels[fieldId] = label;
+        }
       }
     }
 
@@ -439,48 +540,77 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       }
     }
 
-    final attachmentFiles = <String, List<String>>{};
-    _attachmentFiles.forEach((fieldId, files) {
-      attachmentFiles[fieldId] = files.map((f) => f.path).toList();
-    });
-
     return {
-      'sub_unit_id': subUnit['id'],
-      'subUnitId': subUnit['id'],
+      'subUnitId': subUnit['id'] is int
+          ? subUnit['id'] as int
+          : int.tryParse(subUnit['id'].toString()) ?? 0,
       'formData': formDataPayload,
-      'form_data': formDataPayload,
+      'fieldLabels': fieldLabels,
       'priority': priority,
-      'attachment_files': attachmentFiles,
-      'attachmentFiles': attachmentFiles,
-      'unit_name': unit['nama'] ?? unit['name'] ?? '',
-      'sub_unit_name': subUnit['nama_layanan'] ?? subUnit['name'] ?? '',
-      'created_at': DateTime.now().toIso8601String(),
+      'unit_name': (unit['nama'] ?? unit['name'] ?? '').toString(),
+      'sub_unit_name': (subUnit['nama_layanan'] ?? subUnit['name'] ?? '').toString(),
     };
   }
 
-  Future<void> _queueTicket(Map<String, dynamic> payload) async {
-    await PendingTicketService().enqueue(payload);
+  Future<PendingTicketItem> _queueTicket(
+    Map<String, dynamic> payload, {
+    required String queueId,
+  }) {
+    return PendingTicketService().enqueueTicket(
+      existingQueueId: queueId,
+      subUnitId: payload['subUnitId'] as int,
+      unitName: payload['unit_name']?.toString() ?? 'Layanan',
+      subUnitName: payload['sub_unit_name']?.toString() ?? 'Tiket Offline',
+      priority: payload['priority']?.toString() ?? 'normal',
+      formData: (payload['formData'] as Map).cast<String, dynamic>(),
+      fieldLabels: (payload['fieldLabels'] as Map).cast<String, String>(),
+      attachments: _attachmentFiles.isNotEmpty ? _attachmentFiles : null,
+    );
   }
 
-  void _finishToQueue() {
-    if (Hive.isBoxOpen('ticket_drafts')) {
+  void _finishToQueue(
+    PendingTicketItem savedItem, {
+    bool serverUnavailable = false,
+  }) {
+    if (!_isEditingQueue && Hive.isBoxOpen('ticket_drafts')) {
       Hive.box('ticket_drafts').clear();
     }
+    final attachmentInfo = savedItem.attachmentCount > 0
+        ? ' (${savedItem.attachmentCount} lampiran ikut tersimpan aman di HP)'
+        : '';
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Tiket Tersimpan di Antrian'),
-        content: const Text(
-          'Koneksi sedang tidak tersedia. Tiket akan dikirim otomatis saat online kembali.',
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.cloud_done_outlined, color: AppTheme.warning),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Tiket Tersimpan di HP',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Tiket "${savedItem.subUnitName}"$attachmentInfo disimpan di antrean offline HP karena ${serverUnavailable ? 'koneksi atau server belum merespons' : 'koneksi sedang terputus'}.\n\nTiket akan dikirim otomatis saat terhubung ke server lagi dan dapat dipantau di halaman Tiket Saya.',
+          style: const TextStyle(fontSize: 13.5, height: 1.45),
         ),
         actions: [
-          TextButton(
+          ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
               if (mounted) context.pop();
             },
-            child: const Text('OK'),
+            style: ElevatedButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              backgroundColor: AppTheme.brilliantBlue,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Mengerti'),
           ),
         ],
       ),
@@ -706,6 +836,36 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       body: Column(
         children: [
           const OfflineBanner(),
+          if (_isEditingQueue &&
+              widget.initialPendingTicket!.status == PendingTicketStatus.failed &&
+              (widget.initialPendingTicket!.lastError?.trim().isNotEmpty ?? false))
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFFECACA)),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.error_outline_rounded, size: 18, color: Color(0xFFB91C1C)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Alasan gagal sebelumnya: ${widget.initialPendingTicket!.lastError!}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFFB91C1C),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
           // Glassmorphism Stepper Indicator
           ClipRRect(
@@ -1014,6 +1174,56 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     }
 
     if (_formFields.isEmpty) {
+      final isOffline = !ref.read(connectivityProvider) || _fieldsLoadFailedOffline;
+      final selectedSubUnit = (_selectedUnitIndex != null && _selectedSubUnitIndex != null)
+          ? _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!]
+          : null;
+      final selectedSubUnitId = selectedSubUnit != null
+          ? int.tryParse(selectedSubUnit['id']?.toString() ?? '')
+          : null;
+      final hasCachedFields = selectedSubUnitId != null &&
+          CacheService.getWithMeta(CacheService.formFieldsKey(selectedSubUnitId)) !=
+              null;
+
+      if (!hasCachedFields && isOffline && selectedSubUnitId != null) {
+        return Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.wifi_off_rounded, size: 56, color: Colors.grey.shade400),
+                const SizedBox(height: 14),
+                Text(
+                  'Formulir layanan ini belum tersimpan untuk mode offline',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Hubungkan ke internet sejenak lalu tekan Muat Ulang Form untuk mengunduh struktur isian.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.grey.shade500, fontSize: 12.5),
+                ),
+                const SizedBox(height: 14),
+                TextButton.icon(
+                  onPressed: () {
+                    ref.read(connectivityProvider.notifier).checkNow();
+                    _loadFormFields(
+                      selectedSubUnitId,
+                      preserveFormData: true,
+                      forceRefresh: true,
+                    );
+                  },
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: const Text('Muat Ulang Form'),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+
       return const Center(
         child: Text('Tidak ada field formulir untuk layanan ini.', style: TextStyle(color: Colors.grey)),
       );
@@ -1546,7 +1756,11 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
               icon: Icons.attachment,
               children: _uploadFields.where((f) => _isFieldVisible(f)).map((field) {
                 final files = _attachmentFiles[field['id']] ?? [];
-                final fileNames = files.map((f) => f.path.split('/').last).join(', ');
+                final fileNames = files
+                    .map((f) => f.name.trim().isNotEmpty
+                        ? f.name.trim()
+                        : f.path.split(RegExp(r'[/\\]')).last)
+                    .join(', ');
                 return Column(
                   children: [
                     _buildReviewRow(field['label'], files.isEmpty ? 'Belum diunggah' : '${files.length} file'),

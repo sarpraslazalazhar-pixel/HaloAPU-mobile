@@ -236,7 +236,11 @@ void main() {
         final fakeItems = [
           const DzikirItem(
             id: 1,
-            title: 'Dzikir Pertama',
+            title: 'Doa Masuk Waktu Pagi & Perlindungan',
+            titlePetang: 'Doa Masuk Waktu Petang & Perlindungan',
+            shortTitle: 'Doa Masuk Pagi',
+            shortTitlePetang: 'Doa Masuk Petang',
+            category: 'Doa Masuk Waktu',
             periodScope: 'both',
             targetCount: 3,
             arabicPagi: 'سُبْحَانَ اللّٰهِ',
@@ -248,6 +252,8 @@ void main() {
           const DzikirItem(
             id: 2,
             title: 'Dzikir Kedua',
+            shortTitle: 'Doa Kedua',
+            category: 'Istighfar',
             periodScope: 'both',
             targetCount: 1,
             arabicPagi: 'اَلْحَمْدُ لِلّٰهِ',
@@ -258,6 +264,13 @@ void main() {
           ),
         ];
         final fakeRepo = _FakeDzikirRepository(fakeItems);
+
+        tester.view.physicalSize = const Size(320, 720);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
 
         await tester.pumpWidget(
           ProviderScope(
@@ -278,11 +291,15 @@ void main() {
 
         await tester.pumpAndSettle();
 
+        expect(tester.takeException(), isNull);
         expect(
           find.text('Susunan Ustadz Yazid bin Abdul Qadir Jawas'),
           findsOneWidget,
         );
-        expect(find.text('Dzikir Pertama'), findsOneWidget);
+        expect(find.text('1. Doa Masuk Pagi'), findsOneWidget);
+        expect(find.text('2. Doa Kedua'), findsOneWidget);
+        expect(find.text('Doa Masuk Waktu'), findsOneWidget);
+        expect(find.text('Doa Masuk Waktu Pagi & Perlindungan'), findsOneWidget);
         expect(find.text('0 dari 2 selesai'), findsOneWidget);
 
         // Tap the tasbih orb to increment 0 -> 1
@@ -300,6 +317,125 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Dzikir Kedua'), findsOneWidget);
+
+        // Switch to Dzikir Petang and confirm period-specific title switches cleanly
+        await tester.tap(find.text('Dzikir Petang'));
+        await tester.pumpAndSettle();
+        expect(find.text('1. Doa Masuk Petang'), findsOneWidget);
+        expect(
+          find.text('Doa Masuk Waktu Petang & Perlindungan'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'DzikirScreen auto-selects Pagi before Ashar and Petang after Ashar based on prayer schedule',
+      (tester) async {
+        final fakeItems = [
+          const DzikirItem(
+            id: 6,
+            title: 'Doa Masuk Waktu Pagi & Perlindungan',
+            titlePetang: 'Doa Masuk Waktu Petang & Perlindungan',
+            shortTitle: 'Doa Masuk Pagi',
+            shortTitlePetang: 'Doa Masuk Petang',
+            category: 'Doa Masuk Waktu',
+            periodScope: 'both',
+            targetCount: 1,
+            arabicPagi: 'أَصْبَحْنَا',
+            arabicPetang: 'أَمْسَيْنَا',
+            latinPagi: 'Ashbahnaa',
+            latinPetang: 'Amsainaa',
+            translationPagi: 'Waktu pagi',
+            translationPetang: 'Waktu petang',
+            reference: 'HR. Muslim',
+            virtue: 'Keutamaan',
+          ),
+        ];
+
+        const schedule = DailyPrayerSchedule(
+          dateKey: '2026-12-16',
+          tanggalLabel: 'Rabu, 16/12/2026',
+          imsak: '04:05',
+          subuh: '04:15',
+          terbit: '05:32',
+          dhuha: '06:00',
+          dzuhur: '11:54',
+          ashar: '15:20',
+          maghrib: '18:05',
+          isya: '19:20',
+        );
+
+        final fakeDzikirRepo = _FakeDzikirRepository(fakeItems);
+        final fakePrayerRepo = _FakePrayerRepository(schedule: schedule);
+
+        // At 15:10 (Ashar is 15:20) -> should still select Pagi
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('dzikir-pagi-before-ashar'),
+            overrides: [
+              dzikirRepositoryProvider.overrideWithValue(fakeDzikirRepo),
+              prayerRepositoryProvider.overrideWithValue(fakePrayerRepo),
+              prayerProvider.overrideWith(
+                (ref) => PrayerNotifier(
+                  fakePrayerRepo,
+                  nowProvider: () => DateTime(2026, 12, 16, 15, 10),
+                  autoLoad: false,
+                )..state = PrayerState(
+                    selectedDate: DateTime(2026, 12, 16),
+                    now: DateTime(2026, 12, 16, 15, 10),
+                    todaySchedule: schedule,
+                  ),
+              ),
+              dzikirProvider.overrideWith(
+                (ref) => DzikirNotifier(
+                  fakeDzikirRepo,
+                  prayerRepository: fakePrayerRepo,
+                  initialSchedule: schedule,
+                  nowProvider: () => DateTime(2026, 12, 16, 15, 10),
+                ),
+              ),
+            ],
+            child: const MaterialApp(home: DzikirScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('1. Doa Masuk Pagi'), findsOneWidget);
+        expect(find.text('Doa Masuk Waktu Pagi & Perlindungan'), findsOneWidget);
+
+        // At 15:25 (past Ashar 15:20) -> auto-selects Petang
+        await tester.pumpWidget(
+          ProviderScope(
+            key: const ValueKey('dzikir-petang-after-ashar'),
+            overrides: [
+              dzikirRepositoryProvider.overrideWithValue(fakeDzikirRepo),
+              prayerRepositoryProvider.overrideWithValue(fakePrayerRepo),
+              prayerProvider.overrideWith(
+                (ref) => PrayerNotifier(
+                  fakePrayerRepo,
+                  nowProvider: () => DateTime(2026, 12, 16, 15, 25),
+                  autoLoad: false,
+                )..state = PrayerState(
+                    selectedDate: DateTime(2026, 12, 16),
+                    now: DateTime(2026, 12, 16, 15, 25),
+                    todaySchedule: schedule,
+                  ),
+              ),
+              dzikirProvider.overrideWith(
+                (ref) => DzikirNotifier(
+                  fakeDzikirRepo,
+                  prayerRepository: fakePrayerRepo,
+                  initialSchedule: schedule,
+                  nowProvider: () => DateTime(2026, 12, 16, 15, 25),
+                ),
+              ),
+            ],
+            child: const MaterialApp(home: DzikirScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('1. Doa Masuk Petang'), findsOneWidget);
+        expect(find.text('Doa Masuk Waktu Petang & Perlindungan'), findsOneWidget);
       },
     );
   });
@@ -371,6 +507,63 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('بِسْمِ اللّٰهِ الرَّحْمٰنِ الرَّحِيْمِ'), findsNothing);
+    });
+
+    testWidgets('opens Tajwid guide sheet and toggles Tajwid coloring in Aa settings',
+        (tester) async {
+      final repo = _FakeQuranRepository({
+        112: const SurahDetail(
+          summary: SurahSummary(
+            nomor: 112,
+            nama: 'الإخلاص',
+            namaLatin: 'Al-Ikhlas',
+            jumlahAyat: 4,
+            tempatTurun: 'Mekah',
+            arti: 'Memurnikan Keesaan Allah',
+          ),
+          ayat: [
+            AyahItem(
+              nomorAyat: 4,
+              teksArab: 'وَلَمْ يَكُنْ لَّهٗ كُفُوًا اَحَدٌ',
+              teksLatin: 'Wa lam yakul lahuu kufuwan ahad',
+              teksIndonesia: 'Dan tidak ada sesuatu yang setara dengan Dia.',
+            ),
+          ],
+        ),
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            quranRepositoryProvider.overrideWithValue(repo),
+          ],
+          child: const MaterialApp(
+            home: QuranDetailScreen(nomor: 112, namaLatin: 'Al-Ikhlas'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Ayah rich text contains plain Unicode verse text
+      expect(
+        find.text('وَلَمْ يَكُنْ لَّهٗ كُفُوًا اَحَدٌ'),
+        findsOneWidget,
+      );
+
+      // Open Tajwid guide bottom sheet
+      await tester.tap(find.byTooltip('Panduan Warna Tajwid'));
+      await tester.pumpAndSettle();
+      expect(find.text('Panduan Warna Hukum Tajwid'), findsOneWidget);
+      expect(find.text('Ghunnah'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Tutup'));
+      await tester.pumpAndSettle();
+
+      // Open Aa display settings and toggle Warna Hukum Tajwid
+      await tester.tap(find.text('Aa'));
+      await tester.pumpAndSettle();
+      expect(find.text('Font LPMQ Isep Misbah (Kemenag RI)'), findsOneWidget);
+      expect(find.text('Warna Hukum Tajwid'), findsOneWidget);
     });
   });
 }

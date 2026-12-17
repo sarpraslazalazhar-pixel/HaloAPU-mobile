@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:image_picker/image_picker.dart';
 import '../storage/secure_storage_helper.dart';
 import '../../domain/models/ticket_model.dart';
@@ -12,6 +13,8 @@ import 'session_manager.dart';
 
 class TicketService {
   final Dio _dio;
+
+  static Future<void>? _activePrewarm;
 
   static Dio _createDefaultDio() {
     return Dio(BaseOptions(
@@ -271,8 +274,15 @@ class TicketService {
     required Map<String, dynamic> formData,
     String priority = 'normal',
     Map<String, List<XFile>>? attachments,
+    String? idempotencyKey,
   }) async {
     try {
+      final cleanIdempotencyKey = idempotencyKey?.trim();
+      final Map<String, dynamic>? idempotencyHeaders =
+          (cleanIdempotencyKey != null && cleanIdempotencyKey.isNotEmpty)
+              ? {'X-Idempotency-Key': cleanIdempotencyKey}
+              : null;
+
       final Map<String, dynamic> dataMap = {
         'sub_unit_id': subUnitId.toString(),
         'priority': priority,
@@ -297,6 +307,7 @@ class TicketService {
           '/tickets',
           data: formDataObj,
           options: Options(
+            headers: idempotencyHeaders,
             sendTimeout: NetworkResilience.uploadSendTimeout,
             receiveTimeout: NetworkResilience.uploadReceiveTimeout,
           ),
@@ -307,7 +318,13 @@ class TicketService {
           'message': _body(response)['message']
         };
       } else {
-        final response = await _dio.post('/tickets', data: dataMap);
+        final response = await _dio.post(
+          '/tickets',
+          data: dataMap,
+          options: idempotencyHeaders != null
+              ? Options(headers: idempotencyHeaders)
+              : null,
+        );
         return {
           'success': true,
           'data': _body(response)['data'],
@@ -995,6 +1012,64 @@ class TicketService {
       return {'success': true, 'message': _body(response)['message'] ?? 'Prioritas berhasil diubah'};
     } on DioException catch (e) {
       return {'success': false, 'message': _errorMessage(e.response?.data, 'Gagal mengubah prioritas')};
+    }
+  }
+
+  /// Mengisi cache katalog layanan dan field form dinamis secara bertahap
+  /// agar pembuatan tiket tetap berjalan lancar saat pengguna kehilangan jaringan.
+  Future<void> prewarmOfflineCatalog() {
+    if (!NetworkStatus.isOnline) {
+      return Future<void>.value();
+    }
+    if (_activePrewarm != null) {
+      return _activePrewarm!;
+    }
+
+    final future = _runPrewarmOfflineCatalog().whenComplete(() {
+      _activePrewarm = null;
+    });
+    _activePrewarm = future;
+    return future;
+  }
+
+  Future<void> _runPrewarmOfflineCatalog() async {
+    try {
+      final servicesRes = await getServices();
+      if (servicesRes['success'] != true || servicesRes['data'] is! List) {
+        return;
+      }
+
+      final units = servicesRes['data'] as List;
+      final missingSubUnitIds = <int>[];
+      for (final rawUnit in units) {
+        if (rawUnit is! Map) continue;
+        final rawSubUnits = rawUnit['sub_units'];
+        if (rawSubUnits is! List) continue;
+        for (final rawSub in rawSubUnits) {
+          if (rawSub is! Map) continue;
+          final id = int.tryParse(rawSub['id']?.toString() ?? '');
+          if (id == null || id <= 0) continue;
+          final fresh = CacheService.getWithMeta(
+            CacheService.formFieldsKey(id),
+            allowStale: false,
+          );
+          if (fresh == null && !missingSubUnitIds.contains(id)) {
+            missingSubUnitIds.add(id);
+          }
+        }
+      }
+
+      const batchSize = 2;
+      for (var i = 0; i < missingSubUnitIds.length; i += batchSize) {
+        if (!NetworkStatus.isOnline) break;
+        final end = (i + batchSize < missingSubUnitIds.length)
+            ? i + batchSize
+            : missingSubUnitIds.length;
+        final chunk = missingSubUnitIds.sublist(i, end);
+        await Future.wait(chunk.map((id) => getFormFields(id)));
+      }
+    } catch (_) {
+      // Pre-warm bersifat opsional; jangan ganggu UI bila gagal
     }
   }
 }

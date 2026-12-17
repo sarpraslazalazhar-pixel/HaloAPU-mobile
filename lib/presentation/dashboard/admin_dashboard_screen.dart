@@ -14,7 +14,6 @@ import 'package:halo_apu_mobile/presentation/widgets/app_avatar.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_permission_dialog.dart';
 import 'package:halo_apu_mobile/presentation/widgets/app_update_dialog.dart';
 import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
-import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
@@ -64,9 +63,8 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
       });
     }
     await _fetchDashboardData();
-    if (NetworkStatus.isOnline &&
-        CacheService.get(CacheService.servicesKey()) == null) {
-      TicketService().getServices();
+    if (NetworkStatus.isOnline) {
+      TicketService().prewarmOfflineCatalog();
     }
   }
 
