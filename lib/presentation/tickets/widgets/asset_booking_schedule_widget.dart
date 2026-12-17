@@ -117,12 +117,16 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
   }
 
   String _getSelectedDateString() {
-    final dateFieldId = widget.subUnit['monitor_date_field_id']?.toString();
-    if (dateFieldId != null && widget.formData[dateFieldId] != null) {
-      final val = widget.formData[dateFieldId].toString().trim();
+    final fields = BookingScheduleValidator.resolveFields(widget.subUnit, widget.formFields);
+    if (fields.startDateFieldId != null && widget.formData[fields.startDateFieldId] != null) {
+      final val = widget.formData[fields.startDateFieldId].toString().trim();
       if (val.isNotEmpty) {
         return _extractDateString(val) ?? _todayDateString();
       }
+    }
+    if (fields.startTimeFieldId != null && widget.formData[fields.startTimeFieldId] != null) {
+      final extracted = _extractDateString(widget.formData[fields.startTimeFieldId].toString());
+      if (extracted != null) return extracted;
     }
 
     // Fallback: search date field in form
@@ -138,6 +142,21 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
     }
 
     return _todayDateString();
+  }
+
+  String _getSelectedEndDateString(String selectedStartDate) {
+    final fields = BookingScheduleValidator.resolveFields(widget.subUnit, widget.formFields);
+    if (fields.endDateFieldId != null && widget.formData[fields.endDateFieldId] != null) {
+      final val = widget.formData[fields.endDateFieldId].toString().trim();
+      if (val.isNotEmpty) {
+        return _extractDateString(val) ?? selectedStartDate;
+      }
+    }
+    if (fields.endTimeFieldId != null && widget.formData[fields.endTimeFieldId] != null) {
+      final extracted = _extractDateString(widget.formData[fields.endTimeFieldId].toString());
+      if (extracted != null) return extracted;
+    }
+    return selectedStartDate;
   }
 
   String _todayDateString() {
@@ -158,8 +177,9 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
   }
 
   UserBookingTime _getUserBookingTime() {
-    final startFieldId = widget.subUnit['monitor_start_field_id']?.toString();
-    final endFieldId = widget.subUnit['monitor_end_field_id']?.toString();
+    final fields = BookingScheduleValidator.resolveFields(widget.subUnit, widget.formFields);
+    final startFieldId = fields.startTimeFieldId;
+    final endFieldId = fields.endTimeFieldId;
 
     String? rawStart;
     String? rawEnd;
@@ -171,35 +191,10 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
       rawEnd = widget.formData[endFieldId]?.toString().trim();
     }
 
-    // Fallback: search in form fields
-    if (rawStart == null) {
-      for (final field in widget.formFields) {
-        final label = (field['label'] ?? '').toString().toLowerCase();
-        final type = (field['type'] ?? '').toString().toLowerCase();
-        if (type == 'waktu' || type == 'datetime') {
-          if (label.contains('mulai') || label.contains('start') || label.contains('dari')) {
-            rawStart = widget.formData[field['id']?.toString()]?.toString().trim();
-            break;
-          }
-        }
-      }
-    }
-
-    if (rawEnd == null) {
-      for (final field in widget.formFields) {
-        final label = (field['label'] ?? '').toString().toLowerCase();
-        final type = (field['type'] ?? '').toString().toLowerCase();
-        if (type == 'waktu' || type == 'datetime') {
-          if (label.contains('selesai') || label.contains('akhir') || label.contains('sampai') || label.contains('end')) {
-            rawEnd = widget.formData[field['id']?.toString()]?.toString().trim();
-            break;
-          }
-        }
-      }
-    }
-
     // If start contains a range (e.g. "08:00 - 10:00")
-    if (rawStart != null && (rawStart.contains('-') || rawStart.contains('–') || rawStart.contains('to'))) {
+    if (rawStart != null &&
+        !RegExp(r'^\d{4}-\d{2}-\d{2}').hasMatch(rawStart) &&
+        (rawStart.contains('-') || rawStart.contains('–') || rawStart.contains('to'))) {
       final range = _parseTimeRange(rawStart);
       if (range != null) {
         return UserBookingTime(
@@ -214,11 +209,19 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
     final startMinutes = _parseSingleTimeToMinutes(rawStart);
     final endMinutes = _parseSingleTimeToMinutes(rawEnd);
 
+    String? formatClock(String? raw, int? minutes) {
+      if (raw == null || raw.isEmpty) return null;
+      if (minutes == null) return raw;
+      final h = (minutes ~/ 60).toString().padLeft(2, '0');
+      final m = (minutes % 60).toString().padLeft(2, '0');
+      return '$h:$m';
+    }
+
     return UserBookingTime(
       startMinutes: startMinutes,
       endMinutes: endMinutes,
-      rawStart: rawStart,
-      rawEnd: rawEnd,
+      rawStart: formatClock(rawStart, startMinutes),
+      rawEnd: formatClock(rawEnd, endMinutes),
     );
   }
 
@@ -299,26 +302,118 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
     String assetName,
   ) {
     final List<MonitorCalendarItemModel> result = [];
+    final Set<String> seenKeys = {};
+    final targetDay = BookingScheduleValidator.parseDateOnly(selectedDate);
+
     for (final day in calendarData) {
       if (_isSameDate(day.date, selectedDate)) {
         for (final booking in day.bookings) {
-          final status = booking.status.trim().toLowerCase();
-          if (status == 'batal' || status == 'cancelled' || status == 'rejected') {
-            continue;
-          }
-          if (_isMatchingAssetName(booking.namaAset, assetName)) {
+          if (booking.isInactiveStatus) continue;
+          if (!_isMatchingAssetName(booking.namaAset, assetName)) continue;
+          if (seenKeys.add(booking.dedupKey)) {
             result.add(booking);
           }
         }
       }
     }
+
+    if (targetDay != null) {
+      for (final day in calendarData) {
+        for (final booking in day.bookings) {
+          if (booking.isInactiveStatus) continue;
+          if (!_isMatchingAssetName(booking.namaAset, assetName)) continue;
+          if (booking.overlapsDate(targetDay) && seenKeys.add(booking.dedupKey)) {
+            result.add(booking);
+          }
+        }
+      }
+    }
+
     return result;
+  }
+
+  List<MonitorCalendarItemModel> _getBookingsForRangeAndAsset(
+    List<MonitorCalendarModel> calendarData,
+    DateTime startDate,
+    DateTime endDate,
+    String assetName,
+  ) {
+    final List<MonitorCalendarItemModel> result = [];
+    final Set<String> seenKeys = {};
+    final startDay = DateTime(startDate.year, startDate.month, startDate.day);
+    final endDay = DateTime(endDate.year, endDate.month, endDate.day);
+
+    for (final day in calendarData) {
+      final dayDate = BookingScheduleValidator.parseDateOnly(day.date);
+      final dayInRange = dayDate != null &&
+          !dayDate.isBefore(startDay) &&
+          !dayDate.isAfter(endDay);
+
+      for (final booking in day.bookings) {
+        if (booking.isInactiveStatus) continue;
+        if (!_isMatchingAssetName(booking.namaAset, assetName)) continue;
+
+        final matches = (booking.startDateTimeLocal != null && booking.endDateTimeLocal != null)
+            ? booking.overlapsDateRange(startDay, endDay)
+            : dayInRange;
+
+        if (matches && seenKeys.add(booking.dedupKey)) {
+          result.add(booking);
+        }
+      }
+    }
+
+    return result;
+  }
+
+  ParsedTimeRange? _getBookingMinutesForDate(
+    MonitorCalendarItemModel booking,
+    DateTime targetDay,
+  ) {
+    final startMinMeta = BookingScheduleValidator.parseMinutesOfDay(booking.dayStartTime);
+    final endMinMeta = BookingScheduleValidator.parseMinutesOfDay(booking.dayEndTime);
+    if (startMinMeta != null && endMinMeta != null) {
+      final effectiveEnd = (booking.isFullDay || ((booking.isMultiDay || endMinMeta == 1439) && booking.dayEndTime == '23:59'))
+          ? 1440
+          : endMinMeta;
+      if (effectiveEnd > startMinMeta) {
+        return ParsedTimeRange(
+          startMinutes: startMinMeta,
+          endMinutes: effectiveEnd,
+          formatted: booking.waktuHariIni ?? '${booking.dayStartTime} - ${booking.dayEndTime}',
+        );
+      }
+    }
+
+    final exStart = booking.startDateTimeLocal;
+    final exEnd = booking.endDateTimeLocal;
+    if (exStart != null && exEnd != null) {
+      final dayStart = DateTime(targetDay.year, targetDay.month, targetDay.day);
+      final dayEnd = dayStart.add(const Duration(days: 1));
+      if (exStart.isBefore(dayEnd) && exEnd.isAfter(dayStart)) {
+        final effStart = exStart.isBefore(dayStart) ? dayStart : exStart;
+        final effEnd = exEnd.isAfter(dayEnd) ? dayEnd : exEnd;
+        final startMin = effStart.hour * 60 + effStart.minute;
+        final endMin = effEnd.isAtSameMomentAs(dayEnd) ? 1440 : (effEnd.hour * 60 + effEnd.minute);
+        if (endMin > startMin) {
+          return ParsedTimeRange(
+            startMinutes: startMin,
+            endMinutes: endMin,
+            formatted: booking.waktu,
+          );
+        }
+      }
+    }
+
+    return _parseTimeRange(booking.waktu);
   }
 
   ConflictResult _calculateConflict({
     required String? assetName,
+    required String selectedDate,
+    required String selectedEndDate,
     required UserBookingTime userTime,
-    required List<MonitorCalendarItemModel> existingBookings,
+    required List<MonitorCalendarModel> calendarData,
   }) {
     final rangeError = BookingScheduleValidator.validateScheduleRange(
       subUnit: widget.subUnit,
@@ -332,22 +427,13 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
       );
     }
 
-    final fields = BookingScheduleValidator.resolveFields(widget.subUnit, widget.formFields);
-    final startDate = BookingScheduleValidator.parseDateOnly(
-      fields.startDateFieldId != null ? widget.formData[fields.startDateFieldId]?.toString() : null,
-    );
-    final endDate = BookingScheduleValidator.parseDateOnly(
-      fields.endDateFieldId != null ? widget.formData[fields.endDateFieldId]?.toString() : null,
-    );
-    final isMultiDay = startDate != null && endDate != null && endDate.isAfter(startDate);
-
-    if (assetName == null || assetName.isEmpty) {
+    if (assetName == null || assetName.isEmpty || !userTime.isComplete) {
       return const ConflictResult(hasConflict: false);
     }
 
-    if (!userTime.isComplete) {
-      return const ConflictResult(hasConflict: false);
-    }
+    final startDate = BookingScheduleValidator.parseDateOnly(selectedDate) ?? DateTime.now();
+    final endDate = BookingScheduleValidator.parseDateOnly(selectedEndDate) ?? startDate;
+    final isMultiDay = endDate.isAfter(startDate);
 
     if (!isMultiDay && userTime.isInvalidRange) {
       return const ConflictResult(
@@ -356,59 +442,66 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
       );
     }
 
-    if (isMultiDay) {
-      final userStartDT = DateTime(
-        startDate.year,
-        startDate.month,
-        startDate.day,
-        userTime.startMinutes! ~/ 60,
-        userTime.startMinutes! % 60,
-      );
-      final userEndDT = DateTime(
-        endDate.year,
-        endDate.month,
-        endDate.day,
-        userTime.endMinutes! ~/ 60,
-        userTime.endMinutes! % 60,
-      );
-      final calendarData = ref.read(monitorProvider).calendar.value ?? [];
-      for (final day in calendarData) {
-        for (final b in day.bookings) {
-          final status = b.status.trim().toLowerCase();
-          if (status == 'batal' || status == 'cancelled' || status == 'rejected' || status == 'reject' || status == 'dibatalkan') {
-            continue;
-          }
-          if (!_isMatchingAssetName(b.namaAset, assetName)) continue;
-          final exStart = DateTime.tryParse(b.rawStart ?? '');
-          final exEnd = DateTime.tryParse(b.rawEnd ?? '');
-          if (exStart != null && exEnd != null) {
-            if (userStartDT.isBefore(exEnd) && userEndDT.isAfter(exStart)) {
-              return ConflictResult(
-                hasConflict: true,
-                message: 'Jadwal Bentrok: Aset ini sudah dipesan pada ${b.waktu} oleh ${b.user}.',
-                conflictingBooking: b,
-              );
-            }
-          }
-        }
-      }
-      return const ConflictResult(hasConflict: false);
-    }
-
-    final userRange = ParsedTimeRange(
-      startMinutes: userTime.startMinutes!,
-      endMinutes: userTime.endMinutes!,
-      formatted: '${userTime.rawStart} - ${userTime.rawEnd}',
+    final userStartDT = DateTime(
+      startDate.year,
+      startDate.month,
+      startDate.day,
+      userTime.startMinutes! ~/ 60,
+      userTime.startMinutes! % 60,
+    );
+    final userEndDT = DateTime(
+      endDate.year,
+      endDate.month,
+      endDate.day,
+      userTime.endMinutes! ~/ 60,
+      userTime.endMinutes! % 60,
     );
 
-    for (final b in existingBookings) {
-      final bRange = _parseTimeRange(b.waktu);
-      if (bRange != null && userRange.overlaps(bRange)) {
-        return ConflictResult(
-          hasConflict: true,
-          message: 'Jadwal Bentrok: Aset ini sudah dipesan pada jam ${b.waktu} oleh ${b.user}.',
-          conflictingBooking: b,
-        );
+    final Set<String> seenKeys = {};
+    for (final day in calendarData) {
+      final dayDate = BookingScheduleValidator.parseDateOnly(day.date);
+
+      for (final b in day.bookings) {
+        if (b.isInactiveStatus) continue;
+        if (!_isMatchingAssetName(b.namaAset, assetName)) continue;
+
+        final exStart = b.startDateTimeLocal;
+        final exEnd = b.endDateTimeLocal;
+
+        if (exStart != null && exEnd != null) {
+          if (!seenKeys.add(b.dedupKey)) continue;
+          if (userStartDT.isBefore(exEnd) && userEndDT.isAfter(exStart)) {
+            final msg = (!isMultiDay && !b.isMultiDay)
+                ? 'Jadwal Bentrok: Aset ini sudah dipesan pada jam ${b.waktu} oleh ${b.user}.'
+                : 'Jadwal Bentrok: Aset ini sudah dipesan pada ${b.waktu} oleh ${b.user}.';
+            return ConflictResult(
+              hasConflict: true,
+              message: msg,
+              conflictingBooking: b,
+            );
+          }
+          continue;
+        }
+
+        // Fallback saat waktu_raw tidak tersedia (mis. data cache/test lama)
+        if (dayDate == null || dayDate.isBefore(startDate) || dayDate.isAfter(endDate)) {
+          continue;
+        }
+        final bRange = _getBookingMinutesForDate(b, dayDate);
+        if (bRange == null) continue;
+
+        final dayUserStart = dayDate.isAtSameMomentAs(startDate) ? userTime.startMinutes! : 0;
+        final dayUserEnd = dayDate.isAtSameMomentAs(endDate) ? userTime.endMinutes! : 1440;
+        if (dayUserStart < bRange.endMinutes && dayUserEnd > bRange.startMinutes) {
+          final msg = (!isMultiDay && !b.isMultiDay)
+              ? 'Jadwal Bentrok: Aset ini sudah dipesan pada jam ${b.waktu} oleh ${b.user}.'
+              : 'Jadwal Bentrok: Aset ini sudah dipesan pada ${b.waktu} oleh ${b.user}.';
+          return ConflictResult(
+            hasConflict: true,
+            message: msg,
+            conflictingBooking: b,
+          );
+        }
       }
     }
 
@@ -419,19 +512,18 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
     if (!mounted) return;
     final assetName = _getAssetName();
     final selectedDate = _getSelectedDateString();
+    final selectedEndDate = _getSelectedEndDateString(selectedDate);
     final userTime = _getUserBookingTime();
 
     final monitorState = ref.read(monitorProvider);
     final calendarList = monitorState.calendar.value ?? [];
 
-    final existingBookings = assetName != null
-        ? _getBookingsForDateAndAsset(calendarList, selectedDate, assetName)
-        : <MonitorCalendarItemModel>[];
-
     final conflictResult = _calculateConflict(
       assetName: assetName,
+      selectedDate: selectedDate,
+      selectedEndDate: selectedEndDate,
       userTime: userTime,
-      existingBookings: existingBookings,
+      calendarData: calendarList,
     );
 
     if (_lastReportedConflict != conflictResult.hasConflict ||
@@ -439,6 +531,16 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
       _lastReportedConflict = conflictResult.hasConflict;
       _lastReportedMessage = conflictResult.message;
       widget.onConflictChanged?.call(conflictResult.hasConflict, conflictResult.message);
+    }
+  }
+
+  String _formatShortDate(String dateStr) {
+    try {
+      final dt = DateTime.parse(dateStr.split(' ').first);
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+      return '${dt.day} ${months[dt.month - 1]}';
+    } catch (_) {
+      return dateStr;
     }
   }
 
@@ -462,6 +564,11 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
     final monitorState = ref.watch(monitorProvider);
     final assetName = _getAssetName();
     final selectedDate = _getSelectedDateString();
+    final selectedEndDate = _getSelectedEndDateString(selectedDate);
+    final startDay = BookingScheduleValidator.parseDateOnly(selectedDate);
+    final endDay = BookingScheduleValidator.parseDateOnly(selectedEndDate);
+    final isMultiDaySelection =
+        startDay != null && endDay != null && endDay.isAfter(startDay);
     final userTime = _getUserBookingTime();
     final kategori = widget.subUnit['monitor_kategori']?.toString() ?? 'Aset';
 
@@ -472,11 +579,18 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
     final existingBookings = assetName != null
         ? _getBookingsForDateAndAsset(calendarList, selectedDate, assetName)
         : <MonitorCalendarItemModel>[];
+    final rangeBookings = assetName != null
+        ? (isMultiDaySelection
+            ? _getBookingsForRangeAndAsset(calendarList, startDay, endDay, assetName)
+            : existingBookings)
+        : <MonitorCalendarItemModel>[];
 
     final conflictResult = _calculateConflict(
       assetName: assetName,
+      selectedDate: selectedDate,
+      selectedEndDate: selectedEndDate,
       userTime: userTime,
-      existingBookings: existingBookings,
+      calendarData: calendarList,
     );
 
     final isKendaraan = kategori.toLowerCase().contains('kendaraan') ||
@@ -582,7 +696,10 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
               const SizedBox(height: 16),
               _buildScheduleMiniBar(
                 selectedDate: selectedDate,
+                selectedEndDate: selectedEndDate,
+                isMultiDaySelection: isMultiDaySelection,
                 existingBookings: existingBookings,
+                rangeBookings: rangeBookings,
                 userTime: userTime,
               ),
             ],
@@ -741,10 +858,22 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
 
   Widget _buildScheduleMiniBar({
     required String selectedDate,
+    required String selectedEndDate,
+    required bool isMultiDaySelection,
     required List<MonitorCalendarItemModel> existingBookings,
+    required List<MonitorCalendarItemModel> rangeBookings,
     required UserBookingTime userTime,
   }) {
     const hours = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17]; // 08:00 - 18:00
+    final targetDay = BookingScheduleValidator.parseDateOnly(selectedDate) ?? DateTime.now();
+    final endDay = BookingScheduleValidator.parseDateOnly(selectedEndDate) ?? targetDay;
+    final totalSelectedDays = endDay.difference(targetDay).inDays + 1;
+
+    final hasValidUserSelection =
+        userTime.isComplete && (isMultiDaySelection || !userTime.isInvalidRange);
+    final effectiveUserStartMin = userTime.startMinutes;
+    final effectiveUserEndMin =
+        isMultiDaySelection ? 1440 : userTime.endMinutes;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -753,16 +882,25 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                const Icon(Icons.calendar_month_outlined, size: 16, color: AppTheme.oceanWater),
-                const SizedBox(width: 6),
-                Text(
-                  _formatDisplayDate(selectedDate),
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
-                ),
-              ],
+            Expanded(
+              child: Row(
+                children: [
+                  const Icon(Icons.calendar_month_outlined, size: 16, color: AppTheme.oceanWater),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      isMultiDaySelection
+                          ? '${_formatDisplayDate(selectedDate)} ($totalSelectedDays hari)'
+                          : _formatDisplayDate(selectedDate),
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             const Text(
               '08:00 - 18:00 WIB',
               style: TextStyle(fontSize: 11, color: AppTheme.slateGrey, fontWeight: FontWeight.w500),
@@ -777,10 +915,10 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
             final slotStart = h * 60;
             final slotEnd = (h + 1) * 60;
 
-            // Check if slot overlaps with any booking
+            // Check if slot overlaps with any booking on selectedDate
             MonitorCalendarItemModel? bookedBy;
             for (final b in existingBookings) {
-              final range = _parseTimeRange(b.waktu);
+              final range = _getBookingMinutesForDate(b, targetDay);
               if (range != null && slotStart < range.endMinutes && slotEnd > range.startMinutes) {
                 bookedBy = b;
                 break;
@@ -790,10 +928,11 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
             final isBooked = bookedBy != null;
 
             // Check if slot overlaps with user selection
-            final isUserSelected = userTime.isComplete &&
-                !userTime.isInvalidRange &&
-                slotStart < userTime.endMinutes! &&
-                slotEnd > userTime.startMinutes!;
+            final isUserSelected = hasValidUserSelection &&
+                effectiveUserStartMin != null &&
+                effectiveUserEndMin != null &&
+                slotStart < effectiveUserEndMin &&
+                slotEnd > effectiveUserStartMin;
 
             final isConflict = isBooked && isUserSelected;
 
@@ -884,7 +1023,7 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
         ),
 
         // User Selection Detail if provided
-        if (userTime.rawStart != null || userTime.rawEnd != null) ...[
+        if (isMultiDaySelection || userTime.rawStart != null || userTime.rawEnd != null) ...[
           const SizedBox(height: 8),
           Center(
             child: Container(
@@ -894,7 +1033,10 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                'Jam diajukan: ${userTime.rawStart ?? '--:--'} s/d ${userTime.rawEnd ?? '--:--'}',
+                isMultiDaySelection
+                    ? 'Jadwal diajukan: ${_formatShortDate(selectedDate)} ${userTime.rawStart ?? '--:--'} s/d ${_formatShortDate(selectedEndDate)} ${userTime.rawEnd ?? '--:--'} ($totalSelectedDays hari)'
+                    : 'Jam diajukan: ${userTime.rawStart ?? '--:--'} s/d ${userTime.rawEnd ?? '--:--'}',
+                textAlign: TextAlign.center,
                 style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
@@ -905,15 +1047,17 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
           ),
         ],
 
-        // Existing Bookings Breakdown for this date
-        if (existingBookings.isNotEmpty) ...[
+        // Existing Bookings Breakdown for this date / range
+        if (rangeBookings.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            'Daftar Reservasi (${_formatDisplayDate(selectedDate)}):',
+            isMultiDaySelection
+                ? 'Daftar Reservasi (${_formatShortDate(selectedDate)} - ${_formatShortDate(selectedEndDate)}):'
+                : 'Daftar Reservasi (${_formatDisplayDate(selectedDate)}):',
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF475569)),
           ),
           const SizedBox(height: 6),
-          ...existingBookings.map((b) => Container(
+          ...rangeBookings.map((b) => Container(
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
                 decoration: BoxDecoration(
@@ -926,18 +1070,32 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
                     const Icon(Icons.person_outline, size: 14, color: AppTheme.slateGrey),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Text(
-                        b.user,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            b.user,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          if (b.isMultiDay && b.dayIndex != null && b.totalDays != null)
+                            Text(
+                              'Hari ${b.dayIndex}/${b.totalDays}${b.waktuHariIni != null ? ' • ${b.waktuHariIni}' : ''}',
+                              style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Color(0xFF92400E)),
+                            ),
+                        ],
                       ),
                     ),
+                    const SizedBox(width: 8),
                     const Icon(Icons.access_time, size: 14, color: AppTheme.slateGrey),
                     const SizedBox(width: 4),
-                    Text(
-                      b.waktu,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                    Flexible(
+                      child: Text(
+                        b.waktu,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFF334155)),
+                      ),
                     ),
                   ],
                 ),
@@ -946,7 +1104,9 @@ class _AssetBookingScheduleWidgetState extends ConsumerState<AssetBookingSchedul
           const SizedBox(height: 8),
           Center(
             child: Text(
-              'Belum ada reservasi lain pada tanggal ini.',
+              isMultiDaySelection
+                  ? 'Belum ada reservasi lain pada rentang tanggal ini.'
+                  : 'Belum ada reservasi lain pada tanggal ini.',
               style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.grey.shade500),
             ),
           ),

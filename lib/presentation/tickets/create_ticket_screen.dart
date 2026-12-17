@@ -21,6 +21,7 @@ import 'package:halo_apu_mobile/presentation/widgets/offline_banner.dart';
 import 'package:halo_apu_mobile/presentation/widgets/image_doodle_screen.dart';
 import 'providers/user_ticket_provider.dart';
 import 'providers/admin_ticket_provider.dart';
+import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
 import 'package:halo_apu_mobile/domain/models/pending_ticket_model.dart';
@@ -469,10 +470,12 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
           Hive.box('ticket_drafts').clear();
         }
 
-        // Invalidate ticket list cache so new ticket appears immediately
+        // Invalidate ticket & monitor cache so new ticket & reservation schedule appear immediately
         CacheService.removeByPrefix('ticket_list_');
+        CacheService.remove(CacheService.monitorAssetsKey());
+        CacheService.remove(CacheService.monitorCalendarKey());
 
-        // Add the new ticket to provider and refresh admin & dashboard
+        // Add the new ticket to provider and refresh admin, monitor & dashboard
         if (result['data'] != null) {
           try {
             final newTicket = TicketModel.safeFromJson(result['data']);
@@ -484,6 +487,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
           ref.read(userTicketProvider.notifier).refresh();
         }
         ref.read(adminTicketProvider.notifier).refresh();
+        ref.read(monitorProvider.notifier).refresh();
         ref.invalidate(dashboardRepositoryProvider);
 
         if (mounted) {

@@ -13,6 +13,10 @@ Untuk rilis fitur besar atau perubahan lintas modul:
 
 ---
 
+## [2026-12-17] Perbaikan Tampilan & Deteksi Bentrok Booking Multi-Hari
+- **Live Monitor & Jadwal Reservasi (`MOB-03`)**: Memperbarui `MonitorCalendarItemModel` dan `MonitorScreen` untuk menampilkan metadata booking multi-hari (`Hari X/Y`, slot jam harian `waktuHariIni` / `dayStartTime`–`dayEndTime`) beserta normalisasi label status.
+- **Formulir Tiket & Cache (`MOB-03`, `MOB-02`)**: Memperbarui `AssetBookingScheduleWidget` untuk menghitung slot terpakai harian dan mendeteksi bentrok lintas hari (`overlapsDate()`, `overlapsDateRange()`, `startDateTimeLocal`..`endDateTimeLocal`) dengan deduplikasi `dedupKey`, serta menginvalidasi cache `monitorAssetsKey()` / `monitorCalendarKey()` dan memanggil `monitorProvider.notifier.refresh()` setelah tiket dibuat.
+
 ## [2026-12-16] Overhaul Antrean Tiket Offline End-to-End & Anti-Duplikat API
 - **Antrean Offline & Lampiran Persisten (`MOB-02`)**: Memperkenalkan model `PendingTicketItem` (`pending_ticket_model.dart`), penyalinan berkas lampiran foto/dokumen ke `<appSupportDir>/offline_queue/<queueId>/` agar tidak terhapus oleh OS, penyimpanan error validasi (`failed` / `authRequired`) tanpa penghapusan diam-diam, serta mode **Edit di Form** di `CreateTicketScreen`.
 - **UI Antrean & Auto-Sync Multi-Trigger (`MOB-02`, `MOB-07`, `MOB-01`)**: Menambahkan `PendingTicketQueueSection` + `PendingTicketQueueSheet` pada daftar tiket & `OfflineBanner`, `pendingTicketsProvider`, pre-warm katalog & form dinamis (`TicketService.prewarmOfflineCatalog()`), sync ulang saat `resumed`/re-login/timer `45s`, serta isolasi kepemilikan `ownerKey` ketika sesi berakhir `401`.

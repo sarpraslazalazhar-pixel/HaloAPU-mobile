@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOB-03`  
 > **Cakupan Peran:** User (Pengaju), Admin / Operator / Koordinator / Super Admin  
-> **Terakhir Diperbarui:** 2026-12-16  
+> **Terakhir Diperbarui:** 2026-12-17  
 > **Status:** Aktif
 
 ---
@@ -18,16 +18,18 @@ Modul ini menangani pemantauan ketersediaan aset ruangan dan kendaraan secara la
 ### 2.1 Live Monitor Aset & Kalender (`/monitor`)
 - **MonitorScreen** (`MonitorNotifier`, `MonitorRepository`) menyediakan dua tab utama:
   - **Tab Aset**: Daftar aset beserta status terkini (`MonitorAssetModel` — `namaAset`, `tipe`, `status`, `user`, `waktu`, `bookingId`, `ticketId`, `canFinishEarly`, serta status konfirmasi pengguna `userConfirmationStatus`, `userConfirmationLabel`, `userConfirmationNote`).
-  - **Tab Kalender**: Jadwal reservasi terkelompok per tanggal (`MonitorCalendarModel` -> `MonitorCalendarItemModel`: `id`, `namaAset`, `tipe`, `status`, `user`, `waktu`, `rawStart`, `rawEnd`).
+  - **Tab Kalender**: Jadwal reservasi terkelompok per tanggal (`MonitorCalendarModel` -> `MonitorCalendarItemModel`: `id`, `namaAset`, `tipe`, `status`, `user`, `waktu`, `rawStart`, `rawEnd`, `waktuHariIni`, `dayStartTime`, `dayEndTime`, `isMultiDay`, `dayIndex`, `totalDays`, `isFullDay`). Pada booking multi-hari, kartu `_CalendarBookingCard` menampilkan badge `Hari X/Y` beserta slot jam harian efektif dan label status yang ternormalisasi.
 - **Strategi Cache & Refresh**:
   - Menampilkan cache lokal lebih dulu (`getCachedAssets()`, `getCachedCalendar()`) sebelum mengambil data terbaru secara paralel (`getAssets()`, `getCalendar()`), disertai indikator offline (`OfflineBanner`) dan waktu pembaruan terakhir (`lastUpdatedAt`).
   - Otomatis memicu `refresh()` ketika koneksi internet pulih (`connectivityProvider` berubah dari `false` ke `true`).
+  - Setelah pengajuan tiket berhasil di `CreateTicketScreen`, cache `monitorAssetsKey()` dan `monitorCalendarKey()` langsung diinvalidasi dan `monitorProvider.notifier.refresh()` dipanggil agar jadwal reservasi langsung terbarui.
   - Mendukung penyelesaian booking lebih awal langsung dari kartu aset yang memenuhi `canFinishEarly`.
 
 ### 2.2 Validasi Jadwal & Deteksi Bentrok Booking
 - **`AssetBookingScheduleWidget` & `BookingScheduleValidator`**:
   - Terintegrasi pada alur pembuatan tiket kategori booking ruangan/kendaraan (`/tickets/create`).
-  - Memeriksa rentang waktu pengguna (`UserBookingTime`) apakah valid (`isInvalidRange`: jam mulai >= jam selesai) serta memeriksa benturan terhadap jadwal aktif di kalender monitor (`ParsedTimeRange.overlaps`, menghasilkan `ConflictResult` beserta informasi `conflictingBooking`).
+  - Mendukung tampilan dan perhitungan slot reservasi baik booking 1 hari maupun multi-hari (`overlapsDate()`, `overlapsDateRange()`, deduplikasi `dedupKey`, serta ringkasan rentang tanggal & jam pilihan pengguna).
+  - Memeriksa rentang waktu pengguna (`UserBookingTime`) apakah valid (`isInvalidRange`: jam mulai >= jam selesai pada tanggal mulai == tanggal selesai) serta memeriksa benturan terhadap jadwal aktif di kalender monitor baik pada booking 1 hari (`ParsedTimeRange.overlaps`) maupun bentrok 1-hari vs multi-hari dan multi-hari vs multi-hari (`startDateTimeLocal`..`endDateTimeLocal`).
 
 ### 2.3 Konfirmasi Pemakaian & Penyelesaian Booking (`BookingActionCard`)
 - Menampilkan informasi aset booking (`ticket.bookingNamaAset`) pada detail tiket non-peminjaman alat (atau saat memiliki status/aksi konfirmasi).
@@ -87,6 +89,7 @@ Modul ini menangani pemantauan ketersediaan aset ruangan dan kendaraan secara la
 - **Test Terkait**:
   - `test/core/utils/booking_schedule_validator_test.dart`
   - `test/domain/models/equipment_loan_model_test.dart`
+  - `test/presentation/dashboard/monitor_screen_test.dart`
   - `test/presentation/tickets/booking_finish_early_test.dart`
   - `test/presentation/tickets/booking_user_confirmation_test.dart`
   - `test/presentation/tickets/equipment_loan_card_test.dart`
@@ -105,5 +108,6 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-17 | `Fix` | Dukung reservasi kendaraan & ruangan multi-hari pada `MonitorCalendarItemModel`, badge `Hari X/Y` di `MonitorScreen`, deteksi bentrok & slot harian di `AssetBookingScheduleWidget`, serta invalidasi cache monitor otomatis di `CreateTicketScreen`. | `lib/domain/models/monitor_calendar_model.dart`, `lib/presentation/dashboard/monitor_screen.dart`, `lib/presentation/tickets/widgets/asset_booking_schedule_widget.dart`, `lib/presentation/tickets/create_ticket_screen.dart` |
 | 2026-12-16 | `Docs` | Dokumentasi awal modul Monitor Aset, Booking & Peminjaman Alat mobile berdasarkan codebase aktual. | `docs/modules/03-monitor-booking-dan-peminjaman-alat.md` |
 | 2026-12-16 | `Fix` | Perbarui pemilih bukti lampiran pada `loan_sheet_components.dart` agar mendukung dokumen via `AttachmentService` dan menyertakan `path` eksplisit pada `XFile.fromData`. | `lib/presentation/tickets/widgets/loan_sheet_components.dart` |

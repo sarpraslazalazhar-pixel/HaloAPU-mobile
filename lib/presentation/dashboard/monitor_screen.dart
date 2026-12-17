@@ -642,8 +642,32 @@ class _CalendarBookingCard extends StatelessWidget {
   final MonitorCalendarItemModel booking;
   const _CalendarBookingCard({required this.booking});
 
+  String _formatStatusLabel(String rawStatus) {
+    switch (rawStatus.trim().toLowerCase()) {
+      case 'open':
+        return 'MENUNGGU PERSETUJUAN';
+      case 'on_proses':
+      case 'disetujui':
+        return 'DISETUJUI';
+      default:
+        return rawStatus.toUpperCase();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final normalizedStatus = booking.status.trim().toLowerCase();
+    final dailySlotText = (booking.waktuHariIni != null && booking.waktuHariIni!.trim().isNotEmpty)
+        ? booking.waktuHariIni!
+        : (booking.dayStartTime != null && booking.dayEndTime != null
+            ? '${booking.dayStartTime} - ${booking.dayEndTime}'
+            : null);
+    final multiDayLabelParts = <String>[
+      if (booking.dayIndex != null && booking.totalDays != null)
+        'Hari ${booking.dayIndex}/${booking.totalDays}',
+      if (dailySlotText != null) dailySlotText,
+    ];
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -663,7 +687,7 @@ class _CalendarBookingCard extends StatelessWidget {
             ),
             child: Icon(
               booking.tipe.toLowerCase().contains('kendaraan') || booking.tipe.toLowerCase().contains('mobil')
-                  ? Icons.directions_car 
+                  ? Icons.directions_car
                   : Icons.meeting_room,
               color: const Color(0xFF3B82F6),
               size: 24,
@@ -683,13 +707,32 @@ class _CalendarBookingCard extends StatelessWidget {
                   '${booking.user} • ${booking.waktu}',
                   style: const TextStyle(fontSize: 13, color: Color(0xFF64748B)),
                 ),
+                if (booking.isMultiDay && multiDayLabelParts.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: Text(
+                      multiDayLabelParts.join(' • '),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: Color(0xFF92400E),
+                      ),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text(
-                  booking.status.toUpperCase(),
+                  _formatStatusLabel(booking.status),
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
-                    color: booking.status == 'open' ? const Color(0xFFF59E0B) : const Color(0xFF0066FF),
+                    color: normalizedStatus == 'open' ? const Color(0xFFF59E0B) : const Color(0xFF0066FF),
                     letterSpacing: 0.5,
                   ),
                 ),
