@@ -13,6 +13,10 @@ Untuk rilis fitur besar atau perubahan lintas modul:
 
 ---
 
+## [2026-12-17] Bundling Skema Form `/api/services` & Blokir Pengajuan Offline Tanpa Form
+- **Pre-Cache Seketika Sejak Buka Aplikasi (`MOB-02`)**: `TicketService.getServices()` dan `TicketRepository.getServices()` otomatis menyemaikan cache `form_fields_<subUnitId>` (`seedEmbeddedFormFieldsCache`) dari field terbundel pada `GET /api/services`, serta dipanaskan langsung setelah login sukses (`main.dart`) sehingga formulir siap offline meski user belum membuka halaman **Buat Tiket**.
+- **Guard Form Offline & Validasi Wajib Ulang (`MOB-02`)**: `CreateTicketScreen` kini menandai sub-unit yang skemanya belum ter-cache, menonaktifkan tombol langkah (`Memuat Formulir...` / `Formulir Belum Tersedia`) ketika skema belum dimuat/gagal offline agar tiket tidak pernah lolos tanpa isi form, memvalidasi ulang field wajib (`checkbox == true`, teks non-spasi) serta upload wajib sebelum antre/kirim di `_submitTicket()`, memuat ulang form otomatis saat kembali online, dan menghapus SnackBar error lama saat validasi berturut-turut (`create_ticket_offline_form_guard_test.dart`, `offline_resilience_test.dart`).
+
 ## [2026-12-17] Perbaikan Tampilan & Deteksi Bentrok Booking Multi-Hari
 - **Live Monitor & Jadwal Reservasi (`MOB-03`)**: Memperbarui `MonitorCalendarItemModel` dan `MonitorScreen` untuk menampilkan metadata booking multi-hari (`Hari X/Y`, slot jam harian `waktuHariIni` / `dayStartTime`–`dayEndTime`) beserta normalisasi label status.
 - **Formulir Tiket & Cache (`MOB-03`, `MOB-02`)**: Memperbarui `AssetBookingScheduleWidget` untuk menghitung slot terpakai harian dan mendeteksi bentrok lintas hari (`overlapsDate()`, `overlapsDateRange()`, `startDateTimeLocal`..`endDateTimeLocal`) dengan deduplikasi `dedupKey`, serta menginvalidasi cache `monitorAssetsKey()` / `monitorCalendarKey()` dan memanggil `monitorProvider.notifier.refresh()` setelah tiket dibuat.

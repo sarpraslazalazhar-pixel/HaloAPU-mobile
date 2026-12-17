@@ -266,6 +266,55 @@ void main() {
       expect(fetchedPaths, isEmpty);
     });
 
+    test('TicketService.getServices seeds embedded form_fields for immediate offline usage', () async {
+      var failNetwork = false;
+      final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));
+      dio.httpClientAdapter = _ScriptedHttpAdapter((options, _) async {
+        if (failNetwork) {
+          throw DioException(
+            requestOptions: options,
+            type: DioExceptionType.connectionError,
+          );
+        }
+        return ResponseBody.fromString(
+          jsonEncode({
+            'data': [
+              {
+                'id': 2,
+                'nama_unit': 'Umum',
+                'sub_units': [
+                  {
+                    'id': 77,
+                    'nama_layanan': 'Perbaikan Lampu',
+                    'form_fields': [
+                      {
+                        'id': 701,
+                        'label': 'Lokasi Ruangan',
+                        'tipe_field': 'teks_pendek',
+                        'wajib': true,
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          }),
+          200,
+          headers: {Headers.contentTypeHeader: [Headers.jsonContentType]},
+        );
+      });
+
+      final service = TicketService(dio: dio);
+      final servicesRes = await service.getServices();
+      expect(servicesRes['success'], isTrue);
+
+      failNetwork = true;
+      final fieldsRes = await service.getFormFields(77);
+      expect(fieldsRes['success'], isTrue);
+      expect((fieldsRes['data'] as List).length, 1);
+      expect((fieldsRes['data'] as List).first['label'], 'Lokasi Ruangan');
+    });
+
     test('MonitorRepository and NotificationRepository serve cached data offline', () async {
       var failNetwork = false;
       final dio = Dio(BaseOptions(baseUrl: 'http://localhost'));

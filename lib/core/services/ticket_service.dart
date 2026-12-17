@@ -90,12 +90,55 @@ class TicketService {
 
   // ============ SERVICES ============
 
+  /// Mengekstrak `form_fields` yang terbundel di dalam respons `/services`
+  /// agar seluruh skema form layanan langsung tersimpan untuk mode offline.
+  static Future<void> seedEmbeddedFormFieldsCache(dynamic unitsData) async {
+    if (unitsData is! List) return;
+    for (final rawUnit in unitsData) {
+      if (rawUnit is! Map) continue;
+      final rawSubUnits = rawUnit['sub_units'];
+      if (rawSubUnits is! List) continue;
+      for (final rawSub in rawSubUnits) {
+        if (rawSub is! Map) continue;
+        final id = int.tryParse(rawSub['id']?.toString() ?? '');
+        final fields = rawSub['form_fields'];
+        if (id == null || id <= 0 || fields is! List) continue;
+        await CacheService.put(
+          CacheService.formFieldsKey(id),
+          fields,
+          ttlSeconds: 3600,
+          maxRetentionSeconds: CacheService.catalogMaxRetentionSeconds,
+        );
+      }
+    }
+  }
+
+  /// Mencari `form_fields` yang terbundel pada cache `services_catalog`.
+  static List<dynamic>? findEmbeddedFormFields(int subUnitId) {
+    final servicesRaw = CacheService.getStale(CacheService.servicesKey());
+    if (servicesRaw is! List) return null;
+    for (final rawUnit in servicesRaw) {
+      if (rawUnit is! Map) continue;
+      final rawSubUnits = rawUnit['sub_units'];
+      if (rawSubUnits is! List) continue;
+      for (final rawSub in rawSubUnits) {
+        if (rawSub is! Map) continue;
+        final id = int.tryParse(rawSub['id']?.toString() ?? '');
+        if (id == subUnitId && rawSub['form_fields'] is List) {
+          return rawSub['form_fields'] as List<dynamic>;
+        }
+      }
+    }
+    return null;
+  }
+
   /// Get all service categories (Units with SubUnits), dengan cache SWR offline.
   Future<Map<String, dynamic>> getServices({bool forceRefresh = false}) async {
     final cacheKey = CacheService.servicesKey();
     if (!forceRefresh) {
       final cached = CacheService.getWithMeta(cacheKey, allowStale: false);
       if (cached != null && cached.data is List) {
+        await seedEmbeddedFormFieldsCache(cached.data);
         return {'success': true, 'data': cached.data, 'isOffline': false};
       }
     }
@@ -115,6 +158,7 @@ class TicketService {
           ttlSeconds: 3600,
           maxRetentionSeconds: CacheService.catalogMaxRetentionSeconds,
         );
+        await seedEmbeddedFormFieldsCache(data);
       }
       return {'success': true, 'data': data, 'isOffline': false};
     } on DioException catch (e) {
@@ -122,6 +166,7 @@ class TicketService {
       if (statusCode != 401) {
         final stale = CacheService.getStale(cacheKey);
         if (stale != null) {
+          await seedEmbeddedFormFieldsCache(stale);
           return {'success': true, 'data': stale, 'isOffline': true};
         }
       }
@@ -174,7 +219,8 @@ class TicketService {
     } on DioException catch (e) {
       final statusCode = e.response?.statusCode;
       if (statusCode != 401) {
-        final stale = CacheService.getStale(cacheKey);
+        final stale = CacheService.getStale(cacheKey) ??
+            findEmbeddedFormFields(subUnitId);
         if (stale != null) {
           return {'success': true, 'data': stale, 'isOffline': true};
         }

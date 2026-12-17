@@ -7,6 +7,7 @@ import '../api/network_resilience.dart';
 import '../../domain/models/ticket_model.dart';
 import '../../core/services/attachment_service.dart';
 import '../../core/services/cache_service.dart';
+import '../../core/services/ticket_service.dart';
 
 final ticketRepositoryProvider = Provider<TicketRepository>((ref) {
   final apiClient = ref.watch(apiClientProvider);
@@ -135,6 +136,7 @@ class TicketRepository {
       if (response.statusCode == 200) {
         final data = response.data['data'] ?? response.data;
         await CacheService.put(cacheKey, data, ttlSeconds: 86400);
+        await TicketService.seedEmbeddedFormFieldsCache(data);
         return data;
       } else {
         throw Exception('Gagal memuat layanan');
@@ -143,6 +145,7 @@ class TicketRepository {
       if (e is DioException && e.response?.statusCode == 401) rethrow;
       final cached = CacheService.getStale(cacheKey);
       if (cached != null) {
+        await TicketService.seedEmbeddedFormFieldsCache(cached);
         return cached is List ? cached : [cached];
       }
       throw Exception('Gagal memuat layanan: $e');
@@ -163,7 +166,8 @@ class TicketRepository {
       }
     } catch (e) {
       if (e is DioException && e.response?.statusCode == 401) rethrow;
-      final cached = CacheService.getStale(cacheKey);
+      final cached =
+          CacheService.getStale(cacheKey) ?? TicketService.findEmbeddedFormFields(subUnitId);
       if (cached != null) {
         return cached is List ? cached : [cached];
       }

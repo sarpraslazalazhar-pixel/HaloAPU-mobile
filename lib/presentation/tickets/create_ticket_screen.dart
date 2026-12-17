@@ -30,8 +30,13 @@ import 'widgets/asset_booking_schedule_widget.dart';
 
 class CreateTicketScreen extends ConsumerStatefulWidget {
   final PendingTicketItem? initialPendingTicket;
+  final TicketService? ticketService;
 
-  const CreateTicketScreen({super.key, this.initialPendingTicket});
+  const CreateTicketScreen({
+    super.key,
+    this.initialPendingTicket,
+    this.ticketService,
+  });
 
   @override
   ConsumerState<CreateTicketScreen> createState() => _CreateTicketScreenState();
@@ -40,7 +45,7 @@ class CreateTicketScreen extends ConsumerStatefulWidget {
 class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   static final Random _idRand = Random();
   final PageController _pageController = PageController();
-  final TicketService _ticketService = TicketService();
+  late final TicketService _ticketService = widget.ticketService ?? TicketService();
   int _currentStep = 0;
   final int _totalSteps = 4;
 
@@ -56,6 +61,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   final Map<String, dynamic> _formData = {};
   final Map<String, List<XFile>> _attachmentFiles = {};
   bool _isLoadingFields = false;
+  bool _isFieldsSchemaLoaded = false;
   bool _fieldsLoadFailedOffline = false;
   int? _loadedSubUnitId;
 
@@ -68,6 +74,26 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   Timer? _draftDebounce;
 
   bool get _isEditingQueue => widget.initialPendingTicket != null;
+
+  int? get _selectedSubUnitId {
+    if (_selectedUnitIndex == null || _selectedSubUnitIndex == null) return null;
+    if (_selectedUnitIndex! < 0 || _selectedUnitIndex! >= _units.length) return null;
+    final subUnits = _units[_selectedUnitIndex!]['sub_units'];
+    if (subUnits is! List ||
+        _selectedSubUnitIndex! < 0 ||
+        _selectedSubUnitIndex! >= subUnits.length) {
+      return null;
+    }
+    final rawId = subUnits[_selectedSubUnitIndex!]['id'];
+    return rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+  }
+
+  bool get _isSelectedFormReady =>
+      _selectedSubUnitId != null &&
+      _loadedSubUnitId == _selectedSubUnitId &&
+      _isFieldsSchemaLoaded &&
+      !_isLoadingFields &&
+      !_fieldsLoadFailedOffline;
 
   final List<String> _stepTitles = [
     'Pilih Layanan',
@@ -152,9 +178,27 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     if (!Hive.isBoxOpen('ticket_drafts')) return;
     final box = Hive.box('ticket_drafts');
     if (box.isNotEmpty) {
+      final rawUnitIdx = box.get('selectedUnitIndex');
+      final rawSubIdx = box.get('selectedSubUnitIndex');
+      final parsedUnitIdx =
+          rawUnitIdx is int ? rawUnitIdx : int.tryParse(rawUnitIdx?.toString() ?? '');
+      final parsedSubIdx =
+          rawSubIdx is int ? rawSubIdx : int.tryParse(rawSubIdx?.toString() ?? '');
+      final validUnitIdx =
+          parsedUnitIdx != null && parsedUnitIdx >= 0 && parsedUnitIdx < _units.length
+              ? parsedUnitIdx
+              : null;
+      final subUnitsList = validUnitIdx != null
+          ? (_units[validUnitIdx]['sub_units'] as List? ?? const [])
+          : const [];
+      final validSubIdx =
+          parsedSubIdx != null && parsedSubIdx >= 0 && parsedSubIdx < subUnitsList.length
+              ? parsedSubIdx
+              : null;
+
       setState(() {
-        _selectedUnitIndex = box.get('selectedUnitIndex');
-        _selectedSubUnitIndex = box.get('selectedSubUnitIndex');
+        _selectedUnitIndex = validUnitIdx;
+        _selectedSubUnitIndex = validSubIdx;
 
         final draftForm = box.get('formData');
         if (draftForm != null) {
@@ -178,12 +222,11 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         }
       });
 
-      if (_selectedUnitIndex != null &&
-          _selectedSubUnitIndex != null &&
-          _selectedUnitIndex! < _units.length) {
-        final subUnits = _units[_selectedUnitIndex!]['sub_units'] as List;
-        if (_selectedSubUnitIndex! < subUnits.length) {
-          _loadFormFields(subUnits[_selectedSubUnitIndex!]['id'], preserveFormData: true);
+      if (validUnitIdx != null && validSubIdx != null) {
+        final rawSubId = subUnitsList[validSubIdx]['id'];
+        final subUnitId = rawSubId is int ? rawSubId : int.tryParse(rawSubId?.toString() ?? '');
+        if (subUnitId != null && subUnitId > 0) {
+          _loadFormFields(subUnitId, preserveFormData: true);
         }
       }
     }
@@ -284,12 +327,36 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     }
   }
 
+  List<dynamic>? _findEmbeddedFieldsInLoadedUnits(int subUnitId) {
+    for (final unit in _units) {
+      final subUnits = unit['sub_units'];
+      if (subUnits is! List) continue;
+      for (final subUnit in subUnits) {
+        if (subUnit is! Map) continue;
+        final id = subUnit['id'] is int
+            ? subUnit['id'] as int
+            : int.tryParse(subUnit['id']?.toString() ?? '');
+        if (id == subUnitId && subUnit['form_fields'] is List) {
+          return subUnit['form_fields'] as List<dynamic>;
+        }
+      }
+    }
+    return TicketService.findEmbeddedFormFields(subUnitId);
+  }
+
   Future<void> _loadFormFields(
     int subUnitId, {
     bool preserveFormData = false,
     bool forceRefresh = false,
   }) async {
     final cached = CacheService.getWithMeta(CacheService.formFieldsKey(subUnitId));
+    final cachedFields = cached != null && cached.data is List
+        ? cached.data as List<dynamic>
+        : null;
+    final embeddedFields =
+        cachedFields == null ? _findEmbeddedFieldsInLoadedUnits(subUnitId) : null;
+    final initialFields = cachedFields ?? embeddedFields;
+
     setState(() {
       _loadedSubUnitId = subUnitId;
       _fieldsLoadFailedOffline = false;
@@ -301,13 +368,26 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         _hasScheduleConflict = false;
         _scheduleConflictMessage = null;
       }
-      if (cached != null && cached.data is List) {
-        _applyRawFormFields(cached.data as List<dynamic>);
+      if (initialFields != null) {
+        _applyRawFormFields(initialFields);
+        _isFieldsSchemaLoaded = true;
         _isLoadingFields = false;
       } else {
+        _isFieldsSchemaLoaded = false;
         _isLoadingFields = true;
       }
     });
+
+    if (embeddedFields != null) {
+      unawaited(
+        CacheService.put(
+          CacheService.formFieldsKey(subUnitId),
+          embeddedFields,
+          ttlSeconds: 3600,
+          maxRetentionSeconds: CacheService.catalogMaxRetentionSeconds,
+        ),
+      );
+    }
 
     if (cached != null && cached.isFresh && !forceRefresh) {
       return;
@@ -318,12 +398,15 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       forceRefresh: forceRefresh,
     );
     if (mounted) {
+      if (_loadedSubUnitId != subUnitId) return;
       setState(() {
         _isLoadingFields = false;
         if (result['success'] == true && result['data'] is List) {
+          _isFieldsSchemaLoaded = true;
           _fieldsLoadFailedOffline = false;
           _applyRawFormFields(result['data'] as List<dynamic>);
-        } else if (cached == null) {
+        } else if (initialFields == null) {
+          _isFieldsSchemaLoaded = false;
           _fieldsLoadFailedOffline =
               result['isNetworkError'] == true || !NetworkStatus.isOnline;
         }
@@ -332,11 +415,91 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   }
 
   bool _isFieldVisible(Map<String, dynamic> field) {
-    return DynamicFormHelper.isFieldVisible(field, _formData, _formFields);
+    return DynamicFormHelper.isFieldVisible(
+      field,
+      _formData,
+      [..._formFields, ..._uploadFields],
+    );
+  }
+
+  bool _isValueMissing(Map<String, dynamic> field, dynamic val) {
+    final type = field['type']?.toString() ?? '';
+    if (type == 'checkbox') {
+      return val != true;
+    }
+    if (val == null) return true;
+    if (val is List) return val.isEmpty;
+    if (val is String) return val.trim().isEmpty;
+    return val.toString().trim().isEmpty;
+  }
+
+  bool _validateStep2Fields() {
+    if (_isLoadingFields || !_isSelectedFormReady) {
+      _showError(
+        'Formulir layanan belum dimuat. Hubungkan ke internet lalu muat ulang form terlebih dahulu.',
+      );
+      return false;
+    }
+
+    for (final field in _formFields) {
+      if (field['type'] == 'info_peraturan') continue;
+      if (field['required'] == true && _isFieldVisible(field)) {
+        final val = _formData[field['id']];
+        if (_isValueMissing(field, val)) {
+          _showError('${field['label']} wajib diisi!');
+          return false;
+        }
+      }
+    }
+
+    final currentSubUnit =
+        (_selectedUnitIndex != null && _selectedSubUnitIndex != null)
+            ? _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!]
+            : null;
+    final rangeError = BookingScheduleValidator.validateScheduleRange(
+      subUnit: currentSubUnit,
+      formFields: _formFields,
+      formData: _formData,
+    );
+    if (rangeError != null) {
+      _showError(rangeError);
+      return false;
+    }
+
+    if (_hasScheduleConflict) {
+      _showError(
+        _scheduleConflictMessage ??
+            'Jadwal bentrok dengan reservasi yang sudah ada!',
+      );
+      return false;
+    }
+
+    return true;
+  }
+
+  bool _validateStep3Uploads() {
+    if (_isLoadingFields || !_isSelectedFormReady) {
+      _showError(
+        'Formulir layanan belum dimuat. Hubungkan ke internet lalu muat ulang form terlebih dahulu.',
+      );
+      return false;
+    }
+
+    for (final field in _uploadFields) {
+      if (field['required'] == true && _isFieldVisible(field)) {
+        final files = _attachmentFiles[field['id']];
+        if (files == null || files.isEmpty) {
+          _showError('${field['label']} wajib diunggah!');
+          return false;
+        }
+      }
+    }
+    return true;
   }
 
   void _nextStep() {
     if (_currentStep == 0) {
+      if (_isLoadingUnits) return;
       if (_selectedUnitIndex == null) {
         _showError('Silakan pilih Kanal Layanan terlebih dahulu!');
         return;
@@ -346,56 +509,26 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
         return;
       }
       // Load form fields only if switched sub unit or previous offline load failed
-      final subUnit = _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!];
-      final targetSubUnitId = subUnit['id'] is int
-          ? subUnit['id'] as int
-          : int.tryParse(subUnit['id']?.toString() ?? '') ?? 0;
-      if (_loadedSubUnitId != targetSubUnitId) {
-        _loadFormFields(targetSubUnitId);
-      } else if (_fieldsLoadFailedOffline) {
-        _loadFormFields(targetSubUnitId, preserveFormData: true, forceRefresh: true);
+      final targetSubUnitId = _selectedSubUnitId ?? 0;
+      if (targetSubUnitId > 0) {
+        if (_loadedSubUnitId != targetSubUnitId) {
+          _loadFormFields(targetSubUnitId);
+        } else if (!_isSelectedFormReady) {
+          _loadFormFields(
+            targetSubUnitId,
+            preserveFormData: true,
+            forceRefresh: true,
+          );
+        }
       }
     }
 
-    if (_currentStep == 1) {
-      for (var field in _formFields) {
-        if (field['required'] == true && _isFieldVisible(field)) {
-          final val = _formData[field['id']];
-          if (val == null || val == '' || (val is List && val.isEmpty)) {
-            _showError('${field['label']} wajib diisi!');
-            return;
-          }
-        }
-      }
-
-      final currentSubUnit = (_selectedUnitIndex != null && _selectedSubUnitIndex != null)
-          ? _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!]
-          : null;
-      final rangeError = BookingScheduleValidator.validateScheduleRange(
-        subUnit: currentSubUnit,
-        formFields: _formFields,
-        formData: _formData,
-      );
-      if (rangeError != null) {
-        _showError(rangeError);
-        return;
-      }
-
-      if (_hasScheduleConflict) {
-        _showError(_scheduleConflictMessage ?? 'Jadwal bentrok dengan reservasi yang sudah ada!');
-        return;
-      }
+    if (_currentStep == 1 && !_validateStep2Fields()) {
+      return;
     }
 
-    if (_currentStep == 2) {
-      for (var field in _uploadFields) {
-        if (field['required'] == true && _isFieldVisible(field)) {
-          if (_attachmentFiles[field['id']] == null || _attachmentFiles[field['id']]!.isEmpty) {
-            _showError('${field['label']} wajib diunggah!');
-            return;
-          }
-        }
-      }
+    if (_currentStep == 2 && !_validateStep3Uploads()) {
+      return;
     }
 
     if (_currentStep < _totalSteps - 1) {
@@ -414,7 +547,9 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.red.shade600),
     );
   }
@@ -426,16 +561,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
 
   Future<void> _submitTicket() async {
     if (_isSubmitting) return;
-    final currentSubUnit = (_selectedUnitIndex != null && _selectedSubUnitIndex != null)
-        ? _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!]
-        : null;
-    final rangeError = BookingScheduleValidator.validateScheduleRange(
-      subUnit: currentSubUnit,
-      formFields: _formFields,
-      formData: _formData,
-    );
-    if (rangeError != null) {
-      _showError(rangeError);
+    if (!_validateStep2Fields() || !_validateStep3Uploads()) {
       return;
     }
     setState(() => _isSubmitting = true);
@@ -825,6 +951,36 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<bool>(connectivityProvider, (prev, next) {
+      if (prev == false && next == true) {
+        if (_units.isEmpty && !_isLoadingUnits) {
+          _loadServices(forceRefresh: true);
+        }
+        final subId = _selectedSubUnitId;
+        if (subId != null && subId > 0 && !_isSelectedFormReady && !_isLoadingFields) {
+          _loadFormFields(subId, preserveFormData: true, forceRefresh: true);
+        }
+      }
+    });
+
+    final bool isStep1Blocked = _currentStep == 1 &&
+        (_isLoadingFields || !_isSelectedFormReady || _hasScheduleConflict);
+    final String nextButtonLabel;
+    if (_currentStep == 1) {
+      if (_isLoadingFields) {
+        nextButtonLabel = 'Memuat Formulir...';
+      } else if (!_isSelectedFormReady) {
+        nextButtonLabel = 'Formulir Belum Tersedia';
+      } else if (_hasScheduleConflict) {
+        nextButtonLabel = 'Jadwal Bentrok';
+      } else {
+        nextButtonLabel = 'Langkah Selanjutnya';
+      }
+    } else {
+      nextButtonLabel =
+          _currentStep == _totalSteps - 1 ? 'Kirim Tiket' : 'Langkah Selanjutnya';
+    }
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -934,7 +1090,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: (_isSubmitting || (_currentStep == 1 && _hasScheduleConflict)) ? null : _nextStep,
+                  onPressed: (_isSubmitting || isStep1Blocked) ? null : _nextStep,
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -947,9 +1103,7 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                   child: _isSubmitting
                       ? const SizedBox(height: 20, width: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
                       : Text(
-                          _currentStep == 1 && _hasScheduleConflict
-                              ? 'Jadwal Bentrok'
-                              : (_currentStep == _totalSteps - 1 ? 'Kirim Tiket' : 'Langkah Selanjutnya'),
+                          nextButtonLabel,
                           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                         ),
                 ),
@@ -1121,6 +1275,16 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
               ...List.generate(currentSubUnits.length, (index) {
                 final subUnit = currentSubUnits[index];
                 final isSelected = _selectedSubUnitIndex == index;
+                final subId = subUnit['id'] is int
+                    ? subUnit['id'] as int
+                    : int.tryParse(subUnit['id']?.toString() ?? '');
+                final hasCachedForm = subId != null &&
+                    (CacheService.getWithMeta(CacheService.formFieldsKey(subId)) !=
+                            null ||
+                        subUnit['form_fields'] is List);
+                final isOnline = ref.watch(connectivityProvider);
+                final desc = (subUnit['deskripsi'] as String? ?? '').trim();
+
                 return Card(
                   elevation: 0,
                   margin: const EdgeInsets.only(bottom: 8),
@@ -1141,8 +1305,26 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                         color: isSelected ? AppTheme.oceanWater : Colors.black87,
                       ),
                     ),
-                    subtitle: (subUnit['deskripsi'] as String).isNotEmpty
-                        ? Text(subUnit['deskripsi'] as String, style: const TextStyle(fontSize: 12))
+                    subtitle: (desc.isNotEmpty || (!isOnline && !hasCachedForm))
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (desc.isNotEmpty)
+                                Text(desc, style: const TextStyle(fontSize: 12)),
+                              if (!isOnline && !hasCachedForm)
+                                const Padding(
+                                  padding: EdgeInsets.only(top: 3),
+                                  child: Text(
+                                    'Butuh internet untuk mengunduh form pertama kali',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: Color(0xFFB45309),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          )
                         : null,
                     trailing: Icon(
                       isSelected ? Icons.check_circle : Icons.circle_outlined,
@@ -1177,38 +1359,28 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       );
     }
 
-    if (_formFields.isEmpty) {
-      final isOffline = !ref.read(connectivityProvider) || _fieldsLoadFailedOffline;
-      final selectedSubUnit = (_selectedUnitIndex != null && _selectedSubUnitIndex != null)
-          ? _units[_selectedUnitIndex!]['sub_units'][_selectedSubUnitIndex!]
-          : null;
-      final selectedSubUnitId = selectedSubUnit != null
-          ? int.tryParse(selectedSubUnit['id']?.toString() ?? '')
-          : null;
-      final hasCachedFields = selectedSubUnitId != null &&
-          CacheService.getWithMeta(CacheService.formFieldsKey(selectedSubUnitId)) !=
-              null;
-
-      if (!hasCachedFields && isOffline && selectedSubUnitId != null) {
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.wifi_off_rounded, size: 56, color: Colors.grey.shade400),
-                const SizedBox(height: 14),
-                Text(
-                  'Formulir layanan ini belum tersimpan untuk mode offline',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Hubungkan ke internet sejenak lalu tekan Muat Ulang Form untuk mengunduh struktur isian.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.grey.shade500, fontSize: 12.5),
-                ),
+    if (!_isFieldsSchemaLoaded || _fieldsLoadFailedOffline) {
+      final selectedSubUnitId = _selectedSubUnitId;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.wifi_off_rounded, size: 56, color: Colors.grey.shade400),
+              const SizedBox(height: 14),
+              Text(
+                'Formulir layanan ini belum tersimpan untuk mode offline',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Hubungkan ke internet sejenak lalu tekan Muat Ulang Form untuk mengunduh struktur isian.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.grey.shade500, fontSize: 12.5),
+              ),
+              if (selectedSubUnitId != null) ...[
                 const SizedBox(height: 14),
                 TextButton.icon(
                   onPressed: () {
@@ -1223,13 +1395,24 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
                   label: const Text('Muat Ulang Form'),
                 ),
               ],
-            ),
+            ],
           ),
-        );
-      }
+        ),
+      );
+    }
 
-      return const Center(
-        child: Text('Tidak ada field formulir untuk layanan ini.', style: TextStyle(color: Colors.grey)),
+    if (_formFields.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            _uploadFields.isNotEmpty
+                ? 'Layanan ini tidak memiliki isian teks. Tekan Langkah Selanjutnya untuk mengunggah lampiran.'
+                : 'Tidak ada field formulir untuk layanan ini.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.grey),
+          ),
+        ),
       );
     }
 

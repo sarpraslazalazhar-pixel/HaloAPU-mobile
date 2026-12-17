@@ -65,6 +65,16 @@ class ConnectivityNotifier extends StateNotifier<bool> {
     _initConnectivity();
   }
 
+  /// Konstruktor khusus unit/widget test agar tidak memanggil EventChannel `connectivity_plus`.
+  @visibleForTesting
+  ConnectivityNotifier.forTest({
+    bool initialOnline = false,
+    Future<void> Function()? onQueueSynced,
+  })  : _onQueueSynced = onQueueSynced,
+        super(initialOnline) {
+    PendingTicketService.queueNotifier.addListener(_onQueueChanged);
+  }
+
   void _onQueueChanged() {
     if (!mounted) return;
     _syncRetryTimer();

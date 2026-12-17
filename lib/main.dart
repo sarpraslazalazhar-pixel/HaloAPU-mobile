@@ -13,6 +13,7 @@ import 'package:halo_apu_mobile/core/services/cache_service.dart';
 import 'package:halo_apu_mobile/core/config/app_flavor.dart';
 import 'package:halo_apu_mobile/core/services/app_update_service.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
+import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
@@ -101,8 +102,11 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
 
   void _handleLoginSuccess() {
     if (!mounted) return;
-    if (NetworkStatus.isOnline && PendingTicketService().hasRetryableItems) {
-      unawaited(PendingTicketService().processQueue());
+    if (NetworkStatus.isOnline) {
+      unawaited(TicketService().prewarmOfflineCatalog());
+      if (PendingTicketService().hasRetryableItems) {
+        unawaited(PendingTicketService().processQueue());
+      }
     }
   }
 

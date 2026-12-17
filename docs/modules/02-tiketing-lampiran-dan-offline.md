@@ -2,7 +2,7 @@
 
 > **Kode Modul:** `MOB-02`  
 > **Cakupan Peran:** User (Pengaju), Admin / Operator / Koordinator / Super Admin  
-> **Terakhir Diperbarui:** 2026-12-16  
+> **Terakhir Diperbarui:** 2026-12-17  
 > **Status:** Aktif
 
 ---
@@ -17,10 +17,10 @@ Modul ini merupakan inti operasional mobile untuk pengajuan tiket dinamis 4 lang
 
 ### 2.1 Wizard Pengajuan Tiket, Draf & Antrean Offline
 - **4 Langkah Pengajuan (`CreateTicketScreen`)**:
-  1. **Pilih Layanan**: Mengambil katalog Unit & SubUnit (`GET /api/services` dengan SWR cache `CacheService.servicesKey()`, retensi 30 hari).
-  2. **Isi Detail**: Mengambil field dinamis (`GET /api/services/{subUnitId}/fields` yang juga di-prewarm saat online lewat `TicketService.prewarmOfflineCatalog()` dari dasbor User/Admin). Mengurutkan dan mengevaluasi visibilitas cabang via `DynamicFormHelper` (`orderFieldsTree`, `isFieldVisible` termasuk `multi_pilih`), serta memvalidasi rentang jadwal dan bentrok aset secara langsung (`BookingScheduleValidator`, `AssetBookingScheduleWidget`). Bila formulir belum sempat ter-cache saat offline, Step 2 menampilkan panduan offline dan tombol **Muat Ulang Form**.
-  3. **Lampiran**: Memisahkan field `upload_gambar` (Kamera/Galeri + opsi coretan `ImageDoodleScreen`) dan `upload_file` (bottom sheet **Dokumen & File**, **Kamera**, **Galeri Foto**).
-  4. **Ulasan & Kirim**: Merangkum pilihan dan mengirim `POST /api/tickets` dengan `attachments[fieldId][]` serta header `X-Idempotency-Key` (`_submissionQueueId`).
+  1. **Pilih Layanan**: Mengambil katalog Unit & SubUnit (`GET /api/services` dengan SWR cache `CacheService.servicesKey()`, retensi 30 hari). Backend membundel `form_fields` terurut di dalam setiap `sub_unit`; `TicketService.getServices()` / `TicketRepository.getServices()` langsung menyemaikan cache `form_fields_<subUnitId>` sejak pemuatan awal di login (`main.dart`) maupun dasbor (`TicketService.prewarmOfflineCatalog()`). Saat offline, sub-unit yang belum memiliki cache skema form menampilkan penanda *"Butuh internet untuk mengunduh form pertama kali"*.
+  2. **Isi Detail**: Mengambil skema field dari cache `form_fields_<subUnitId>`, fallback ke `form_fields` yang terbawa pada katalog layanan (`TicketService.findEmbeddedFormFields`), atau `GET /api/services/{subUnitId}/fields`. Mengurutkan dan mengevaluasi visibilitas cabang via `DynamicFormHelper` (`orderFieldsTree`, `isFieldVisible` mencakup `_formFields` & `_uploadFields` termasuk `multi_pilih`), serta memvalidasi rentang jadwal dan bentrok aset secara langsung (`BookingScheduleValidator`, `AssetBookingScheduleWidget`). Selama skema formulir belum ter-cache/siap (`!_isSelectedFormReady`) atau gagal dimuat saat offline, tombol lanjut dinonaktifkan (**Memuat Formulir...** / **Formulir Belum Tersedia**), Step 2 menampilkan panduan offline + tombol **Muat Ulang Form**, dan listener `connectivityProvider` otomatis memuat ulang skema ketika koneksi kembali online.
+  3. **Lampiran**: Memisahkan field `upload_gambar` (Kamera/Galeri + opsi coretan `ImageDoodleScreen`) dan `upload_file` (bottom sheet **Dokumen & File**, **Kamera**, **Galeri Foto**), serta memvalidasi upload wajib yang visible via `_validateStep3Uploads()`.
+  4. **Ulasan & Kirim**: Merangkum pilihan dan kembali memvalidasi `_validateStep2Fields()` & `_validateStep3Uploads()` sebelum mengirim `POST /api/tickets` (dengan `attachments[fieldId][]` dan header `X-Idempotency-Key`) atau menyimpan ke antrean offline, sehingga pengajuan offline tanpa mengisi field wajib terblokir. Validasi error pada `_showError()` memanggil `clearSnackBars()` sebelum menampilkan pesan baru agar umpan balik field berurutan tidak tertutup SnackBar lama.
 - **Draf Otomatis (`ticket_drafts`)**: Disimpan ter-debounce 350 ms ke Hive box `ticket_drafts` termasuk daftar path lampiran agar pengisian dapat dilanjutkan setelah keluar layar (tidak menimpa draf ketika membuka form dalam mode *Edit di Form* untuk tiket antrean).
 - **Antrean Offline Persisten (`PendingTicketService`, `PendingTicketItem`)**:
   - Jika perangkat offline, gagal jaringan/timeout, HTTP `5xx`, atau sesi `401` saat submit, `enqueueTicket(...)` menyimpan model terstruktur `PendingTicketItem` (`queueId`, `ownerKey`, status `queued`/`syncing`/`failed`/`authRequired`, `retryCount`, `lastError`, `fieldLabels`) ke Hive box `pending_tickets`.
@@ -96,6 +96,7 @@ Modul ini merupakan inti operasional mobile untuk pengajuan tiket dinamis 4 lang
   - `test/domain/models/ticket_model_summary_test.dart`
   - `test/domain/models/ticket_source_test.dart`
   - `test/presentation/tickets/chat_bubble_edit_test.dart`
+  - `test/presentation/tickets/create_ticket_offline_form_guard_test.dart`
   - `test/presentation/tickets/widgets/pending_ticket_queue_section_test.dart`
   - `test/presentation/tickets/widgets/revision_request_sheet_test.dart`
 
@@ -112,6 +113,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-17 | `Fix` | Bundling otomatis skema `form_fields` pada respons `GET /api/services` (`seedEmbeddedFormFieldsCache` + prewarm pasca-login di `main.dart`), tambah badge sub-unit tanpa cache di Step 1, blokir lanjut/submit offline jika skema formulir belum ter-cache (`_isSelectedFormReady`, tombol nonaktif **Formulir Belum Tersedia**), re-validasi wajib & upload wajib di `_submitTicket()`, auto-reload form saat online kembali, serta bersihkan SnackBar error beruntun (`clearSnackBars`). | `ticket_service.dart`, `ticket_repository.dart`, `main.dart`, `create_ticket_screen.dart`, `connectivity_provider.dart`, `create_ticket_offline_form_guard_test.dart` |
 | 2026-12-16 | `Feat` | Overhaul Antrean Tiket Offline end-to-end: model `PendingTicketItem`, persistensi file lampiran ke `offline_queue/`, tampilan antrean & kelola (`PendingTicketQueueSection`), mode edit antrean di `CreateTicketScreen`, pre-warm katalog & form dinamis (`prewarmOfflineCatalog`), auto-sync multi-trigger, dan header `X-Idempotency-Key`. | `pending_ticket_model.dart`, `pending_ticket_service.dart`, `pending_ticket_queue_section.dart`, `create_ticket_screen.dart` |
 | 2026-12-16 | `Fix` | Perbaiki picker dokumen Android (`FileType.any` via `AttachmentService.pickDocumentFiles`), dukung format PDF/Word/Excel/PPT/CSV/RTF/ODF/ZIP, perbaiki hilangnya nama file pada `XFile.fromData`, tambah tombol Dokumen di dialog status admin, dan perkuat ikon/preview lampiran. | `attachment_service.dart`, `create_ticket_screen.dart`, `admin_ticket_detail_screen.dart`, `user_ticket_detail_screen.dart` |
 | 2026-12-11 | `Feat` | Perkuat ketahanan offline (`PendingTicketService` & cache detail/daftar tiket) dan validasi sinyal lemah. | `1df42a1` / `pending_ticket_service.dart`, `ticket_service.dart` |
