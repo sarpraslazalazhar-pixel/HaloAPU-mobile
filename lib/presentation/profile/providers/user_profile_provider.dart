@@ -55,15 +55,32 @@ class UserProfileNotifier extends StateNotifier<UserProfile> {
   }
 
   UserProfile _fromJson(Map<String, dynamic> data) {
+    final rawRoles = data['roles'];
+    final roles = rawRoles is List
+        ? rawRoles.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    final rawPermissions = data['permissions'];
+    final permissions = rawPermissions is List
+        ? rawPermissions
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : const <String>[];
+
     return UserProfile(
-      username: data['username'] ?? '',
-      name: data['name'] ?? 'Pengguna',
-      email: data['email'] ?? '',
-      phone: data['phone'] ?? data['no_wa'] ?? '',
-      department: data['department'] ?? '',
-      division: data['division'] ?? '',
-      position: data['position'] ?? '',
-      avatarUrl: data['avatarUrl'] ?? data['avatar_url'] ?? data['avatar'] ?? '',
+      username: data['username']?.toString() ?? '',
+      name: data['name']?.toString() ?? 'Pengguna',
+      email: data['email']?.toString() ?? '',
+      phone: (data['phone'] ?? data['no_wa'] ?? '').toString(),
+      department: data['department']?.toString() ?? '',
+      division: data['division']?.toString() ?? '',
+      position: data['position']?.toString() ?? '',
+      avatarUrl:
+          (data['avatarUrl'] ?? data['avatar_url'] ?? data['avatar'] ?? '')
+              .toString(),
+      role: data['role']?.toString() ?? (roles.isNotEmpty ? roles.first : ''),
+      roles: roles,
+      permissions: permissions,
     );
   }
 

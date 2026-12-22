@@ -16,7 +16,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$UserProfile {
 
- String get username; String get name; String get email; String get phone; String get department; String get division; String get position; String get avatarUrl;
+ String get username; String get name; String get email; String get phone; String get department; String get division; String get position; String get avatarUrl; String get role; List<String> get roles; List<String> get permissions;
 /// Create a copy of UserProfile
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -29,16 +29,16 @@ $UserProfileCopyWith<UserProfile> get copyWith => _$UserProfileCopyWithImpl<User
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is UserProfile&&(identical(other.username, username) || other.username == username)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.department, department) || other.department == department)&&(identical(other.division, division) || other.division == division)&&(identical(other.position, position) || other.position == position)&&(identical(other.avatarUrl, avatarUrl) || other.avatarUrl == avatarUrl));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is UserProfile&&(identical(other.username, username) || other.username == username)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.department, department) || other.department == department)&&(identical(other.division, division) || other.division == division)&&(identical(other.position, position) || other.position == position)&&(identical(other.avatarUrl, avatarUrl) || other.avatarUrl == avatarUrl)&&(identical(other.role, role) || other.role == role)&&const DeepCollectionEquality().equals(other.roles, roles)&&const DeepCollectionEquality().equals(other.permissions, permissions));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,username,name,email,phone,department,division,position,avatarUrl);
+int get hashCode => Object.hash(runtimeType,username,name,email,phone,department,division,position,avatarUrl,role,const DeepCollectionEquality().hash(roles),const DeepCollectionEquality().hash(permissions));
 
 @override
 String toString() {
-  return 'UserProfile(username: $username, name: $name, email: $email, phone: $phone, department: $department, division: $division, position: $position, avatarUrl: $avatarUrl)';
+  return 'UserProfile(username: $username, name: $name, email: $email, phone: $phone, department: $department, division: $division, position: $position, avatarUrl: $avatarUrl, role: $role, roles: $roles, permissions: $permissions)';
 }
 
 
@@ -49,7 +49,7 @@ abstract mixin class $UserProfileCopyWith<$Res>  {
   factory $UserProfileCopyWith(UserProfile value, $Res Function(UserProfile) _then) = _$UserProfileCopyWithImpl;
 @useResult
 $Res call({
- String username, String name, String email, String phone, String department, String division, String position, String avatarUrl
+ String username, String name, String email, String phone, String department, String division, String position, String avatarUrl, String role, List<String> roles, List<String> permissions
 });
 
 
@@ -66,7 +66,7 @@ class _$UserProfileCopyWithImpl<$Res>
 
 /// Create a copy of UserProfile
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? username = null,Object? name = null,Object? email = null,Object? phone = null,Object? department = null,Object? division = null,Object? position = null,Object? avatarUrl = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? username = null,Object? name = null,Object? email = null,Object? phone = null,Object? department = null,Object? division = null,Object? position = null,Object? avatarUrl = null,Object? role = null,Object? roles = null,Object? permissions = null,}) {
   return _then(UserProfile(
 username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -76,7 +76,10 @@ as String,department: null == department ? _self.department : department // igno
 as String,division: null == division ? _self.division : division // ignore: cast_nullable_to_non_nullable
 as String,position: null == position ? _self.position : position // ignore: cast_nullable_to_non_nullable
 as String,avatarUrl: null == avatarUrl ? _self.avatarUrl : avatarUrl // ignore: cast_nullable_to_non_nullable
-as String,
+as String,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
+as String,roles: null == roles ? _self.roles : roles // ignore: cast_nullable_to_non_nullable
+as List<String>,permissions: null == permissions ? _self.permissions : permissions // ignore: cast_nullable_to_non_nullable
+as List<String>,
   ));
 }
 
@@ -158,10 +161,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String username,  String name,  String email,  String phone,  String department,  String division,  String position,  String avatarUrl)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String username,  String name,  String email,  String phone,  String department,  String division,  String position,  String avatarUrl,  String role,  List<String> roles,  List<String> permissions)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _UserProfile() when $default != null:
-return $default(_that.username,_that.name,_that.email,_that.phone,_that.department,_that.division,_that.position,_that.avatarUrl);case _:
+return $default(_that.username,_that.name,_that.email,_that.phone,_that.department,_that.division,_that.position,_that.avatarUrl,_that.role,_that.roles,_that.permissions);case _:
   return orElse();
 
 }
@@ -179,10 +182,10 @@ return $default(_that.username,_that.name,_that.email,_that.phone,_that.departme
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String username,  String name,  String email,  String phone,  String department,  String division,  String position,  String avatarUrl)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String username,  String name,  String email,  String phone,  String department,  String division,  String position,  String avatarUrl,  String role,  List<String> roles,  List<String> permissions)  $default,) {final _that = this;
 switch (_that) {
 case _UserProfile():
-return $default(_that.username,_that.name,_that.email,_that.phone,_that.department,_that.division,_that.position,_that.avatarUrl);}
+return $default(_that.username,_that.name,_that.email,_that.phone,_that.department,_that.division,_that.position,_that.avatarUrl,_that.role,_that.roles,_that.permissions);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -196,10 +199,10 @@ return $default(_that.username,_that.name,_that.email,_that.phone,_that.departme
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String username,  String name,  String email,  String phone,  String department,  String division,  String position,  String avatarUrl)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String username,  String name,  String email,  String phone,  String department,  String division,  String position,  String avatarUrl,  String role,  List<String> roles,  List<String> permissions)?  $default,) {final _that = this;
 switch (_that) {
 case _UserProfile() when $default != null:
-return $default(_that.username,_that.name,_that.email,_that.phone,_that.department,_that.division,_that.position,_that.avatarUrl);case _:
+return $default(_that.username,_that.name,_that.email,_that.phone,_that.department,_that.division,_that.position,_that.avatarUrl,_that.role,_that.roles,_that.permissions);case _:
   return null;
 
 }
@@ -210,8 +213,8 @@ return $default(_that.username,_that.name,_that.email,_that.phone,_that.departme
 /// @nodoc
 @JsonSerializable()
 
-class _UserProfile implements UserProfile {
-  const _UserProfile({required this.username, required this.name, required this.email, required this.phone, required this.department, required this.division, required this.position, required this.avatarUrl});
+class _UserProfile extends UserProfile {
+  const _UserProfile({required this.username, required this.name, required this.email, required this.phone, required this.department, required this.division, required this.position, required this.avatarUrl, this.role = '',  List<String> roles = const <String>[],  List<String> permissions = const <String>[]}): _roles = roles,_permissions = permissions,super._();
   factory _UserProfile.fromJson(Map<String, dynamic> json) => _$UserProfileFromJson(json);
 
 @override final  String username;
@@ -222,6 +225,21 @@ class _UserProfile implements UserProfile {
 @override final  String division;
 @override final  String position;
 @override final  String avatarUrl;
+@override@JsonKey() final  String role;
+ final  List<String> _roles;
+@override@JsonKey() List<String> get roles {
+  if (_roles is EqualUnmodifiableListView) return _roles;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_roles);
+}
+
+ final  List<String> _permissions;
+@override@JsonKey() List<String> get permissions {
+  if (_permissions is EqualUnmodifiableListView) return _permissions;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_permissions);
+}
+
 
 /// Create a copy of UserProfile
 /// with the given fields replaced by the non-null parameter values.
@@ -236,16 +254,16 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _UserProfile&&(identical(other.username, username) || other.username == username)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.department, department) || other.department == department)&&(identical(other.division, division) || other.division == division)&&(identical(other.position, position) || other.position == position)&&(identical(other.avatarUrl, avatarUrl) || other.avatarUrl == avatarUrl));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _UserProfile&&(identical(other.username, username) || other.username == username)&&(identical(other.name, name) || other.name == name)&&(identical(other.email, email) || other.email == email)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.department, department) || other.department == department)&&(identical(other.division, division) || other.division == division)&&(identical(other.position, position) || other.position == position)&&(identical(other.avatarUrl, avatarUrl) || other.avatarUrl == avatarUrl)&&(identical(other.role, role) || other.role == role)&&const DeepCollectionEquality().equals(other._roles, _roles)&&const DeepCollectionEquality().equals(other._permissions, _permissions));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,username,name,email,phone,department,division,position,avatarUrl);
+int get hashCode => Object.hash(runtimeType,username,name,email,phone,department,division,position,avatarUrl,role,const DeepCollectionEquality().hash(_roles),const DeepCollectionEquality().hash(_permissions));
 
 @override
 String toString() {
-  return 'UserProfile(username: $username, name: $name, email: $email, phone: $phone, department: $department, division: $division, position: $position, avatarUrl: $avatarUrl)';
+  return 'UserProfile(username: $username, name: $name, email: $email, phone: $phone, department: $department, division: $division, position: $position, avatarUrl: $avatarUrl, role: $role, roles: $roles, permissions: $permissions)';
 }
 
 
@@ -256,7 +274,7 @@ abstract mixin class _$UserProfileCopyWith<$Res> implements $UserProfileCopyWith
   factory _$UserProfileCopyWith(_UserProfile value, $Res Function(_UserProfile) _then) = __$UserProfileCopyWithImpl;
 @override @useResult
 $Res call({
- String username, String name, String email, String phone, String department, String division, String position, String avatarUrl
+ String username, String name, String email, String phone, String department, String division, String position, String avatarUrl, String role, List<String> roles, List<String> permissions
 });
 
 
@@ -273,7 +291,7 @@ class __$UserProfileCopyWithImpl<$Res>
 
 /// Create a copy of UserProfile
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? username = null,Object? name = null,Object? email = null,Object? phone = null,Object? department = null,Object? division = null,Object? position = null,Object? avatarUrl = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? username = null,Object? name = null,Object? email = null,Object? phone = null,Object? department = null,Object? division = null,Object? position = null,Object? avatarUrl = null,Object? role = null,Object? roles = null,Object? permissions = null,}) {
   return _then(_UserProfile(
 username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
@@ -283,7 +301,10 @@ as String,department: null == department ? _self.department : department // igno
 as String,division: null == division ? _self.division : division // ignore: cast_nullable_to_non_nullable
 as String,position: null == position ? _self.position : position // ignore: cast_nullable_to_non_nullable
 as String,avatarUrl: null == avatarUrl ? _self.avatarUrl : avatarUrl // ignore: cast_nullable_to_non_nullable
-as String,
+as String,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
+as String,roles: null == roles ? _self._roles : roles // ignore: cast_nullable_to_non_nullable
+as List<String>,permissions: null == permissions ? _self._permissions : permissions // ignore: cast_nullable_to_non_nullable
+as List<String>,
   ));
 }
 

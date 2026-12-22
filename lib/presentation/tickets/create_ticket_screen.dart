@@ -31,11 +31,13 @@ import 'widgets/asset_booking_schedule_widget.dart';
 class CreateTicketScreen extends ConsumerStatefulWidget {
   final PendingTicketItem? initialPendingTicket;
   final TicketService? ticketService;
+  final String? initialLocationNote;
 
   const CreateTicketScreen({
     super.key,
     this.initialPendingTicket,
     this.ticketService,
+    this.initialLocationNote,
   });
 
   @override
@@ -301,6 +303,27 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
     }
     _uploadFields = uploads;
     _formFields = DynamicFormHelper.orderFieldsTree(rawFormFields);
+
+    final locationNote = widget.initialLocationNote?.trim() ?? '';
+    if (locationNote.isNotEmpty) {
+      for (final field in _formFields) {
+        final type = (field['type'] ?? '').toString().toLowerCase();
+        if (type != 'text' && type != 'textarea') continue;
+        final key = (field['name'] ?? field['key'] ?? field['id'] ?? '').toString();
+        if (key.isEmpty) continue;
+        final existing = (_formData[key] ?? '').toString().trim();
+        if (existing.isNotEmpty) continue;
+        final haystack =
+            '${field['label'] ?? ''} ${field['name'] ?? ''}'.toLowerCase();
+        if (haystack.contains('lokasi') ||
+            haystack.contains('ruangan') ||
+            haystack.contains('tempat') ||
+            haystack.contains('area')) {
+          _formData[key] = locationNote;
+          break;
+        }
+      }
+    }
   }
 
   Future<void> _loadServices({bool forceRefresh = false}) async {
@@ -996,6 +1019,40 @@ class _CreateTicketScreenState extends ConsumerState<CreateTicketScreen> {
       body: Column(
         children: [
           const OfflineBanner(),
+          if (widget.initialLocationNote != null &&
+              widget.initialLocationNote!.trim().isNotEmpty)
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.oceanWater.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: AppTheme.oceanWater.withValues(alpha: 0.25),
+                ),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.location_on_outlined,
+                    size: 18,
+                    color: AppTheme.oceanWater,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Lokasi laporan: ${widget.initialLocationNote!.trim()}',
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (_isEditingQueue &&
               widget.initialPendingTicket!.status == PendingTicketStatus.failed &&
               (widget.initialPendingTicket!.lastError?.trim().isNotEmpty ?? false))

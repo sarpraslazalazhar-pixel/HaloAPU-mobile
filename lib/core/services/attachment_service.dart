@@ -270,6 +270,10 @@ class AttachmentService {
     final isFullUrl = raw.startsWith('http://') || raw.startsWith('https://');
 
     if (isFullUrl) {
+      if (raw.contains('/admin/cleaning/attachments/')) {
+        return raw;
+      }
+
       if (raw.contains('/attachments/serve') ||
           raw.contains('attachments/serve')) {
         final uri = Uri.tryParse(raw);
@@ -307,6 +311,17 @@ class AttachmentService {
       }
 
       return raw;
+    }
+
+    if (raw.contains('/admin/cleaning/attachments/')) {
+      final path = raw.startsWith('/') ? raw : '/$raw';
+      if (path.startsWith('/api/')) {
+        final origin = baseUrl.endsWith('/api')
+            ? baseUrl.substring(0, baseUrl.length - 4)
+            : baseUrl;
+        return '$origin$path';
+      }
+      return '$baseUrl$path';
     }
 
     if (raw.contains('/attachments/serve') ||

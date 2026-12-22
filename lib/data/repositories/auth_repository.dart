@@ -7,6 +7,8 @@ import '../../core/services/attachment_service.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/biometric_service.dart';
 import '../../core/services/device_service.dart';
+import '../../core/services/pending_cleaning_service.dart';
+import '../../core/services/pending_ticket_service.dart';
 import '../../core/services/session_manager.dart';
 import '../../core/storage/secure_storage_helper.dart';
 import '../../domain/models/user_profile_model.dart';
@@ -71,6 +73,12 @@ class AuthRepository {
           role: role,
         );
 
+        final ownerKey = PendingTicketService.buildOwnerKey(
+          role: role?.toString(),
+          userData: userData is Map ? Map<String, dynamic>.from(userData) : null,
+        );
+        await PendingTicketService().reconcileForAuthenticatedOwner(ownerKey);
+        await PendingCleaningService().reconcileForAuthenticatedOwner(ownerKey);
         SessionManager.instance.notifyLoginSuccess();
         return UserProfile.fromJson(userData);
       } else {

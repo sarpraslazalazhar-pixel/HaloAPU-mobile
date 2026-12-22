@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
@@ -18,6 +19,7 @@ import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.d
 import 'package:halo_apu_mobile/presentation/ratings/providers/rating_provider.dart';
 import 'package:halo_apu_mobile/core/config/app_flavor.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
+import 'package:halo_apu_mobile/core/storage/secure_storage_helper.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -115,7 +117,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!mounted) return;
 
     if (isAdmin) {
-      context.go('/dashboard/admin');
+      final rawUser = await SafeSecureStorage.read('user_data');
+      bool isOb = false;
+      if (rawUser != null && rawUser.isNotEmpty) {
+        try {
+          final parsed = jsonDecode(rawUser);
+          if (parsed is Map &&
+              parsed['roles'] is List &&
+              (parsed['roles'] as List).contains('ob')) {
+            isOb = true;
+          }
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      context.go(isOb ? '/cleaning/ob' : '/dashboard/admin');
     } else {
       context.go('/dashboard/user');
     }

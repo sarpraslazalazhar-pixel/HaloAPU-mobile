@@ -27,7 +27,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>Aplikasi memerlukan izin kamera untuk mengambil foto bukti kerusakan atau lampiran tiket.</string>
+	<string>Aplikasi memerlukan izin kamera untuk memindai QR Code ruangan kebersihan serta mengambil foto bukti kerusakan atau lampiran tiket.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Aplikasi memerlukan izin galeri untuk memilih foto dan file lampiran tiket.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

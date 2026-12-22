@@ -108,6 +108,7 @@ Setiap ada bugfix, peningkatan, atau perubahan fitur pada modul ini:
 
 | Tanggal | Tipe | Ringkasan Perubahan & Perbaikan | Referensi |
 | :--- | :--- | :--- | :--- |
+| 2026-12-22 | `Feat` | Tambah parsing `role`, `roles`, `permissions` + getter `isOb`/`isObReport`/`isSuperAdminRole` pada `UserProfile`, redirect role `ob` ke `/cleaning/ob`, serta rekonsiliasi & pembersihan `PendingCleaningService` di `SessionManager`/`AuthService`/`AuthRepository`. | `user_profile_model.dart`, `session_manager.dart`, `login_screen.dart` |
 | 2026-12-16 | `Fix` | Pertahankan antrean tiket offline berpemilik (`ownerKey`) saat HTTP `401` (`preserveOwnedOnSessionExpired`), rekonsiliasi isolasi multi-akun saat login (`reconcileForAuthenticatedOwner`), dan auto-sync ulang via `SessionManager.onLoginSuccess`, sementara logout manual tetap membersihkan penuh (`clearAllForLogout`). | `session_manager.dart`, `auth_service.dart`, `pending_ticket_service.dart` |
 | 2026-12-16 | `Docs` | Dokumentasi awal modul Autentikasi, Sesi, Biometrik & Manajemen Profil mobile berdasarkan codebase aktual. | `docs/modules/01-autentikasi-sesi-dan-profil.md` |
 | 2026-11-22 | `Feat` | Tambah `ProfileRepository` + provider untuk deaktivasi akun serta perkuat persistensi sesi re-login & `SafeSecureStorage`. | `3663f32`, `f5dd8d5` / `session_manager.dart` |

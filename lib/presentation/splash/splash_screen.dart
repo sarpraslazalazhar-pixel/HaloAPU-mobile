@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -118,15 +119,30 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       final results = await Future.wait<String?>([
         SafeSecureStorage.read('auth_token'),
         SafeSecureStorage.read('user_role'),
+        SafeSecureStorage.read('user_data'),
       ]);
       final token = results[0];
       final role = results[1];
+      final rawUserData = results[2];
       final isAuth = token != null && token.isNotEmpty;
 
       if (isAuth) {
         AttachmentService.setCachedToken(token);
+        bool isObRole = false;
+        if (role == 'admin' && rawUserData != null && rawUserData.isNotEmpty) {
+          try {
+            final decoded = jsonDecode(rawUserData);
+            if (decoded is Map &&
+                decoded['roles'] is List &&
+                (decoded['roles'] as List).contains('ob')) {
+              isObRole = true;
+            }
+          } catch (_) {}
+        }
         // Tetapkan target dashboard segera agar _safetyTimer tidak membuang user ke /login saat jaringan lambat
-        _targetRoute = role == 'admin' ? '/dashboard/admin' : '/dashboard/user';
+        _targetRoute = role == 'admin'
+            ? (isObRole ? '/cleaning/ob' : '/dashboard/admin')
+            : '/dashboard/user';
 
         final profileRepo = ref.read(profileRepositoryProvider);
         Map<String, dynamic>? profileRes;

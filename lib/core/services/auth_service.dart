@@ -6,6 +6,7 @@ import 'package:halo_apu_mobile/core/config/api_config.dart';
 import 'package:halo_apu_mobile/core/services/attachment_service.dart';
 import 'package:halo_apu_mobile/core/services/device_service.dart';
 import 'package:halo_apu_mobile/core/services/biometric_service.dart';
+import 'package:halo_apu_mobile/core/services/pending_cleaning_service.dart';
 import 'package:halo_apu_mobile/core/services/pending_ticket_service.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
 import 'package:halo_apu_mobile/core/storage/secure_storage_helper.dart';
@@ -96,6 +97,7 @@ class AuthService {
           userData: userData,
         );
         await PendingTicketService().reconcileForAuthenticatedOwner(ownerKey);
+        await PendingCleaningService().reconcileForAuthenticatedOwner(ownerKey);
         SessionManager.instance.notifyLoginSuccess();
         return {'success': true, 'data': data, 'role': role};
       } else {

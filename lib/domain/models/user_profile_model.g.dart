@@ -15,6 +15,15 @@ _UserProfile _$UserProfileFromJson(Map<String, dynamic> json) => _UserProfile(
   division: json['division'] as String,
   position: json['position'] as String,
   avatarUrl: json['avatarUrl'] as String,
+  role: json['role'] as String? ?? '',
+  roles:
+      (json['roles'] as List<dynamic>?)?.map((e) => e as String).toList() ??
+      const <String>[],
+  permissions:
+      (json['permissions'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      const <String>[],
 );
 
 Map<String, dynamic> _$UserProfileToJson(_UserProfile instance) =>
@@ -27,4 +36,7 @@ Map<String, dynamic> _$UserProfileToJson(_UserProfile instance) =>
       'division': instance.division,
       'position': instance.position,
       'avatarUrl': instance.avatarUrl,
+      'role': instance.role,
+      'roles': instance.roles,
+      'permissions': instance.permissions,
     };

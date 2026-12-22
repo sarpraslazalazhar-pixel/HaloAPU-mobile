@@ -7,6 +7,7 @@ import 'package:halo_apu_mobile/core/providers/connectivity_provider.dart';
 import 'package:halo_apu_mobile/core/router/app_router.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
+import 'package:halo_apu_mobile/core/services/pending_cleaning_service.dart';
 import 'package:halo_apu_mobile/core/services/pending_ticket_service.dart';
 import 'package:halo_apu_mobile/core/config/api_config.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
@@ -16,6 +17,7 @@ import 'package:halo_apu_mobile/core/services/session_manager.dart';
 import 'package:halo_apu_mobile/core/services/ticket_service.dart';
 import 'package:halo_apu_mobile/data/repositories/dashboard_repository.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/csat_provider.dart';
+import 'package:halo_apu_mobile/presentation/cleaning/providers/cleaning_provider.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/providers/monitor_provider.dart';
 import 'package:halo_apu_mobile/presentation/notifications/providers/notification_provider.dart';
 import 'package:halo_apu_mobile/presentation/profile/providers/user_profile_provider.dart';
@@ -37,6 +39,7 @@ void main() async {
     await Hive.initFlutter();
     await Hive.openBox('ticket_drafts');
     await PendingTicketService.init();
+    await PendingCleaningService.init();
   } catch (e) {
     debugPrint('Hive init error: $e');
   }
@@ -83,6 +86,7 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
     SessionManager.instance.onInvalidateProviders = _invalidateAllProviders;
     SessionManager.instance.onLoginSuccess = _handleLoginSuccess;
     PendingTicketService.onQueueSynced = _handleQueueSynced;
+    PendingCleaningService.onQueueSynced = _handleCleaningQueueSynced;
     AppUpdateService.notificationUpdateTrigger.addListener(_handleUpdateNotificationTrigger);
   }
 
@@ -97,6 +101,7 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
       SessionManager.instance.onLoginSuccess = null;
     }
     PendingTicketService.onQueueSynced = null;
+    PendingCleaningService.onQueueSynced = null;
     super.dispose();
   }
 
@@ -107,6 +112,9 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
       if (PendingTicketService().hasRetryableItems) {
         unawaited(PendingTicketService().processQueue());
       }
+      if (PendingCleaningService().hasRetryableItems) {
+        unawaited(PendingCleaningService().processQueue());
+      }
     }
   }
 
@@ -115,6 +123,11 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
     ref.read(userTicketProvider.notifier).refresh();
     ref.read(adminTicketProvider.notifier).refresh();
     ref.invalidate(dashboardRepositoryProvider);
+  }
+
+  void _handleCleaningQueueSynced(int _) {
+    if (!mounted) return;
+    ref.invalidate(cleaningTodayProvider);
   }
 
   @override
@@ -148,6 +161,8 @@ class _HaloApuAppState extends ConsumerState<HaloApuApp>
     ref.invalidate(csatProvider);
     ref.invalidate(ratingProvider);
     ref.invalidate(adminRatingProvider);
+    ref.invalidate(cleaningTodayProvider);
+    ref.invalidate(cleaningMonitorProvider);
   }
 
   @override

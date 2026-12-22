@@ -31,6 +31,7 @@ Selamat datang di pusat dokumentasi **Halo APU Mobile** (aplikasi mobile Helpdes
 | `MOB-06` | Fitur Ibadah (Jadwal Shalat, Dzikir & Al-Qur'an Digital) | Jadwal Shalat `myquran.com` + 25 kota fallback, Dzikir Pagi & Petang Ust. Yazid Jawas 100% offline dengan tasbih interaktif, Al-Qur'an Digital `equran.id` dengan bookmark & LRU cache 15 surah | [06-fitur-ibadah.md](modules/06-fitur-ibadah.md) |
 | `MOB-07` | Ketahanan Jaringan, Cache Offline, Navigasi & UI Inti | `ApiClient` Dio, `NetworkResilience` (fast-fail offline, retry GET, deteksi sinyal lambat), `CacheService` Hive SWR, `connectivityProvider`, `go_router` guards, tema & widget global | [07-offline-cache-dan-ui-inti.md](modules/07-offline-cache-dan-ui-inti.md) |
 | `MOB-08` | Flavor Aplikasi, In-App Update SHA-256 & Pipeline Rilis | `FlavorConfig` staging/production, pengecekan `/api/app-version`, verifikasi checksum SHA-256 & instalasi APK in-place via `OpenFilex`, trigger FCM `app_update`, CI/CD GitHub Actions | [08-flavor-update-dan-rilis.md](modules/08-flavor-update-dan-rilis.md) |
+| `MOB-09` | Jadwal & Monitoring Kebersihan OB | Dashboard OB, QR Scanner `mobile_scanner`, checklist kamera-only WebP `<=1280px`, antrean offline `PendingCleaningService`, bottom sheet read-only Admin, Monitoring OB `ob_report`/`superadmin`, pintasan Lapor Kerusakan | [09-jadwal-dan-monitoring-kebersihan-ob.md](modules/09-jadwal-dan-monitoring-kebersihan-ob.md) |
 
 ---
 

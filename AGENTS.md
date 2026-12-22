@@ -54,6 +54,7 @@ Seluruh dokumentasi aktif tersimpan di folder `docs/`:
 | `MOB-06` | Fitur Ibadah (Jadwal Shalat, Dzikir & Al-Qur'an Digital) | [`docs/modules/06-fitur-ibadah.md`](docs/modules/06-fitur-ibadah.md) |
 | `MOB-07` | Ketahanan Jaringan, Cache Offline, Navigasi & UI Inti | [`docs/modules/07-offline-cache-dan-ui-inti.md`](docs/modules/07-offline-cache-dan-ui-inti.md) |
 | `MOB-08` | Flavor Aplikasi, In-App Update SHA-256 & Pipeline Rilis | [`docs/modules/08-flavor-update-dan-rilis.md`](docs/modules/08-flavor-update-dan-rilis.md) |
+| `MOB-09` | Jadwal & Monitoring Kebersihan OB | [`docs/modules/09-jadwal-dan-monitoring-kebersihan-ob.md`](docs/modules/09-jadwal-dan-monitoring-kebersihan-ob.md) |
 
 ---
 

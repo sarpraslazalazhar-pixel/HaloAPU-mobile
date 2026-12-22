@@ -214,7 +214,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                     ),
                     EntranceAnimation(
                       delay: const Duration(milliseconds: 270),
-                      child: _buildQuickActions(context),
+                      child: _buildQuickActions(
+                        context,
+                        canOpenMonitor: adminProfile.isObReport,
+                      ),
                     ),
                     EntranceAnimation(
                       delay: const Duration(milliseconds: 315),
@@ -335,7 +338,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
     );
   }
 
-  Widget _buildQuickActions(BuildContext context) {
+  Widget _buildQuickActions(
+    BuildContext context, {
+    bool canOpenMonitor = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
       child: Column(
@@ -362,10 +368,10 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               const SizedBox(width: 12),
               _buildActionCard(
                 context,
-                icon: Icons.notifications_none_rounded,
-                color: AppTheme.warning,
-                label: 'Notifikasi',
-                onTap: () => context.push('/notifications/admin'),
+                icon: Icons.qr_code_scanner_rounded,
+                color: AppTheme.danger,
+                label: 'Scan Tugas OB',
+                onTap: () => context.push('/cleaning/scan'),
               ),
             ],
           ),
@@ -389,6 +395,62 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               ),
             ],
           ),
+          if (canOpenMonitor) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                onTap: () => context.push('/cleaning/monitor'),
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.oceanWater.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.fact_check_outlined,
+                          color: AppTheme.oceanWater,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'Monitoring Kebersihan OB',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: Colors.grey.shade500,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

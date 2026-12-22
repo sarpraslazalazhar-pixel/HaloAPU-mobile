@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
@@ -21,8 +22,13 @@ import 'package:halo_apu_mobile/presentation/profile/edit_profile_screen.dart';
 import 'package:halo_apu_mobile/presentation/profile/change_password_screen.dart';
 import 'package:halo_apu_mobile/presentation/settings/admin_settings_screen.dart';
 import 'package:halo_apu_mobile/presentation/profile/providers/user_profile_provider.dart';
+import 'package:halo_apu_mobile/domain/models/cleaning/cleaning_area_model.dart';
 import 'package:halo_apu_mobile/domain/models/pending_ticket_model.dart';
 import 'package:halo_apu_mobile/domain/models/ticket_model.dart';
+import 'package:halo_apu_mobile/presentation/cleaning/cleaning_checklist_screen.dart';
+import 'package:halo_apu_mobile/presentation/cleaning/cleaning_monitor_screen.dart';
+import 'package:halo_apu_mobile/presentation/cleaning/cleaning_qr_scanner_screen.dart';
+import 'package:halo_apu_mobile/presentation/cleaning/ob_dashboard_screen.dart';
 import 'package:halo_apu_mobile/presentation/dashboard/monitor_screen.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/dzikir/dzikir_screen.dart';
 import 'package:halo_apu_mobile/presentation/ibadah/quran/quran_detail_screen.dart';
@@ -80,6 +86,17 @@ final GoRouter appRouter = GoRouter(
     if (isAuth && state.matchedLocation == '/login') {
       final role = await SafeSecureStorage.read('user_role');
       if (role == 'admin') {
+        final rawUser = await SafeSecureStorage.read('user_data');
+        if (rawUser != null && rawUser.isNotEmpty) {
+          try {
+            final parsed = jsonDecode(rawUser);
+            if (parsed is Map &&
+                parsed['roles'] is List &&
+                (parsed['roles'] as List).contains('ob')) {
+              return '/cleaning/ob';
+            }
+          } catch (_) {}
+        }
         return '/dashboard/admin';
       } else {
         return '/dashboard/user';
@@ -175,9 +192,15 @@ final GoRouter appRouter = GoRouter(
       pageBuilder: (context, state) {
         final initialPendingTicket =
             state.extra is PendingTicketItem ? state.extra as PendingTicketItem : null;
+        final initialLocationNote = state.extra is Map
+            ? (state.extra as Map)['initialLocationNote']?.toString()
+            : null;
         return _fadeSlidePage(
           state,
-          CreateTicketScreen(initialPendingTicket: initialPendingTicket),
+          CreateTicketScreen(
+            initialPendingTicket: initialPendingTicket,
+            initialLocationNote: initialLocationNote,
+          ),
         );
       },
     ),
@@ -223,6 +246,31 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/monitor',
       pageBuilder: (context, state) => _fadeSlidePage(state, const MonitorScreen()),
+    ),
+    GoRoute(
+      path: '/cleaning/ob',
+      pageBuilder: (context, state) =>
+          _fadeSlidePage(state, const ObDashboardScreen()),
+    ),
+    GoRoute(
+      path: '/cleaning/scan',
+      pageBuilder: (context, state) =>
+          _fadeSlidePage(state, const CleaningQrScannerScreen()),
+    ),
+    GoRoute(
+      path: '/cleaning/checklist',
+      pageBuilder: (context, state) {
+        final scanResult = state.extra as CleaningScanResult;
+        return _fadeSlidePage(
+          state,
+          CleaningChecklistScreen(scanResult: scanResult),
+        );
+      },
+    ),
+    GoRoute(
+      path: '/cleaning/monitor',
+      pageBuilder: (context, state) =>
+          _fadeSlidePage(state, const CleaningMonitorScreen()),
     ),
     GoRoute(
       path: '/ibadah/shalat',

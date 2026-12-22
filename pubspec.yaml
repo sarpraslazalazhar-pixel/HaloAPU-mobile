@@ -18,6 +18,7 @@ dependencies:
   firebase_messaging: ^16.4.3
   flutter:
     sdk: flutter
+  flutter_image_compress: ^2.5.1
   flutter_local_notifications: ^22.2.0
   flutter_riverpod: ^2.4.9
   flutter_secure_storage: ^10.3.1
@@ -36,6 +37,7 @@ dependencies:
   local_auth: ^3.0.2
   lottie: ^3.5.1
   mime: ^2.0.0
+  mobile_scanner: ^7.4.4
   open_filex: ^4.7.0
   package_info_plus: ^9.0.1
   path_provider: ^2.1.6

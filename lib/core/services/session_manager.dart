@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:halo_apu_mobile/core/router/app_router.dart';
 import 'package:halo_apu_mobile/core/services/attachment_service.dart';
 import 'package:halo_apu_mobile/core/services/cache_service.dart';
+import 'package:halo_apu_mobile/core/services/pending_cleaning_service.dart';
 import 'package:halo_apu_mobile/core/services/pending_ticket_service.dart';
 import 'package:halo_apu_mobile/core/services/push_notification_service.dart';
 import 'package:halo_apu_mobile/core/storage/secure_storage_helper.dart';
@@ -207,8 +208,10 @@ class SessionManager extends ChangeNotifier {
     await _clearHiveBoxSafely('ticket_drafts');
     if (preservePendingQueue) {
       await PendingTicketService().preserveOwnedOnSessionExpired();
+      await PendingCleaningService().preserveOwnedOnSessionExpired();
     } else {
       await PendingTicketService().clearAllForLogout();
+      await PendingCleaningService().clearAllForLogout();
     }
   }
 
