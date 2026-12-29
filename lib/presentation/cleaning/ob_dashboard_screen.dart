@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:halo_apu_mobile/core/services/auth_service.dart';
 import 'package:halo_apu_mobile/core/services/pending_cleaning_service.dart';
 import 'package:halo_apu_mobile/core/theme/app_theme.dart';
 import 'package:halo_apu_mobile/domain/models/cleaning/cleaning_schedule_model.dart';
@@ -42,6 +41,22 @@ class ObDashboardScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppTheme.lightBg,
+      appBar: AppBar(
+        title: const Text('Jadwal Kebersihan Saya'),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        actions: [
+          IconButton(
+            tooltip: 'Notifikasi',
+            onPressed: () => context.push('/notifications/admin'),
+            icon: Badge(
+              isLabelVisible: unreadCount > 0,
+              label: Text('$unreadCount'),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -72,7 +87,7 @@ class ObDashboardScreen extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               const Text(
-                                'Petugas Kebersihan (OB)',
+                                'Checklist Kebersihan',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: AppTheme.oceanWater,
@@ -90,25 +105,6 @@ class ObDashboardScreen extends ConsumerWidget {
                               ),
                             ],
                           ),
-                        ),
-                        IconButton(
-                          tooltip: 'Notifikasi',
-                          onPressed: () => context.push('/notifications/admin'),
-                          icon: Badge(
-                            isLabelVisible: unreadCount > 0,
-                            label: Text('$unreadCount'),
-                            child: const Icon(Icons.notifications_outlined),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Keluar',
-                          onPressed: () async {
-                            await AuthService().logout();
-                            if (context.mounted) {
-                              context.go('/login');
-                            }
-                          },
-                          icon: const Icon(Icons.logout_rounded),
                         ),
                       ],
                     ),

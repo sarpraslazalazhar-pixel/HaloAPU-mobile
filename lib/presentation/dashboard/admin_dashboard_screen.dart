@@ -216,6 +216,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
                       delay: const Duration(milliseconds: 270),
                       child: _buildQuickActions(
                         context,
+                        canChecklist: adminProfile.canChecklistCleaning,
                         canOpenMonitor: adminProfile.isObReport,
                       ),
                     ),
@@ -340,6 +341,7 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
 
   Widget _buildQuickActions(
     BuildContext context, {
+    bool canChecklist = false,
     bool canOpenMonitor = false,
   }) {
     return Padding(
@@ -395,6 +397,62 @@ class _AdminDashboardScreenState extends ConsumerState<AdminDashboardScreen> {
               ),
             ],
           ),
+          if (canChecklist) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                onTap: () => context.push('/cleaning/ob'),
+                borderRadius: BorderRadius.circular(16),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.04),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: AppTheme.success.withValues(alpha: 0.1),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.checklist_rounded,
+                          color: AppTheme.success,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      const Expanded(
+                        child: Text(
+                          'Jadwal Kebersihan Saya',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: Colors.grey.shade500,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (canOpenMonitor) ...[
             const SizedBox(height: 12),
             Material(

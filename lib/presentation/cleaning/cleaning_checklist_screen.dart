@@ -209,7 +209,11 @@ class _CleaningChecklistScreenState
           ),
         ),
       );
-      context.go('/cleaning/ob');
+      if (context.canPop()) {
+        context.pop();
+      } else {
+        context.go('/dashboard/admin');
+      }
       return;
     }
 
@@ -276,7 +280,11 @@ class _CleaningChecklistScreenState
         ),
       ),
     );
-    context.go('/cleaning/ob');
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/dashboard/admin');
+    }
   }
 
   void _reportDamage() {
@@ -679,7 +687,7 @@ class _CleaningChecklistScreenState
           ),
           const SizedBox(height: 6),
           Text(
-            'Opsional (0 foto diperbolehkan). Otomatis dikompresi WebP <= 1280px langsung dari kamera.',
+            'Opsional (0 foto diperbolehkan). Otomatis dikompresi WebP <= 100 KB langsung dari kamera.',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 12),

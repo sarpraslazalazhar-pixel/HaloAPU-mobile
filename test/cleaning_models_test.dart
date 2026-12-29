@@ -49,6 +49,26 @@ void main() {
       final superAdmin = ob.copyWith(roles: ['Super Admin']);
       expect(superAdmin.isSuperAdminRole, isTrue);
       expect(superAdmin.isObReport, isTrue);
+
+      final gaWithPermission = UserProfile.fromJson({
+        'username': 'ga1',
+        'name': 'GA 1',
+        'email': 'ga1@example.com',
+        'phone': '',
+        'department': 'GA',
+        'division': 'Ops',
+        'position': 'Staff',
+        'avatarUrl': '',
+        'role': 'admin',
+        'roles': ['operator'],
+        'permissions': ['akses-checklist-kebersihan'],
+      });
+      expect(gaWithPermission.canChecklistCleaning, isTrue);
+      expect(gaWithPermission.isOb, isTrue);
+      expect(gaWithPermission.isObReport, isFalse);
+
+      final gaWithoutPermission = gaWithPermission.copyWith(permissions: []);
+      expect(gaWithoutPermission.canChecklistCleaning, isFalse);
     });
   });
 

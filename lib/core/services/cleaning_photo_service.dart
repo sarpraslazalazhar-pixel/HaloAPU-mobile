@@ -20,14 +20,78 @@ class CleaningPhotoResult {
   });
 }
 
-/// Pengambilan foto bukti khusus kamera (camera-only) dan kompresi WebP <= 1280px.
+/// Pengambilan foto bukti khusus kamera (camera-only) dan kompresi WebP <= 100 KB.
 class CleaningPhotoService {
   CleaningPhotoService._();
 
-  static const int maxSidePx = 1280;
-  static const int webpQuality = 72;
+  static const int maxSidePx = 1024;
+  static const int webpQuality = 68;
+  static const int targetMaxBytes = 100 * 1024;
+
+  /// Tangga kompresi (sisi terpanjang px, kualitas WebP) dari tajam ke paling ringkas.
+  static const List<({int maxSide, int quality})> compressionSteps = [
+    (maxSide: 1024, quality: 68),
+    (maxSide: 1024, quality: 56),
+    (maxSide: 1024, quality: 45),
+    (maxSide: 854, quality: 52),
+    (maxSide: 854, quality: 40),
+    (maxSide: 720, quality: 46),
+    (maxSide: 720, quality: 34),
+    (maxSide: 640, quality: 30),
+  ];
 
   static final Random _secureRandom = Random.secure();
+
+  /// Menjalankan kompresi bertahap hingga ukuran file <= [maxBytes] atau
+  /// memilih hasil terkecil bila semua langkah masih di atas batas.
+  static Future<({int sizeBytes, int width, int height, int quality, int attempts})>
+      compressToTargetSize({
+    required int sourceWidth,
+    required int sourceHeight,
+    required Future<int?> Function(int width, int height, int quality) encode,
+    int maxBytes = targetMaxBytes,
+    List<({int maxSide, int quality})> steps = compressionSteps,
+  }) async {
+    int? bestSize;
+    int bestWidth = 0;
+    int bestHeight = 0;
+    int bestQuality = 0;
+    int attempts = 0;
+
+    for (final step in steps) {
+      final bounds = computeResizeBounds(
+        sourceWidth,
+        sourceHeight,
+        maxSide: step.maxSide,
+      );
+      attempts++;
+      final size = await encode(bounds.width, bounds.height, step.quality);
+      if (size == null) continue;
+
+      if (bestSize == null || size < bestSize) {
+        bestSize = size;
+        bestWidth = bounds.width;
+        bestHeight = bounds.height;
+        bestQuality = step.quality;
+      }
+
+      if (size <= maxBytes) {
+        break;
+      }
+    }
+
+    if (bestSize == null) {
+      throw Exception('Gagal mengompresi foto bukti ke format WebP.');
+    }
+
+    return (
+      sizeBytes: bestSize,
+      width: bestWidth,
+      height: bestHeight,
+      quality: bestQuality,
+      attempts: attempts,
+    );
+  }
 
   /// Menghitung dimensi target proporsional dengan sisi terpanjang <= [maxSide].
   /// Tidak pernah memperbesar gambar yang sudah lebih kecil dari [maxSide].
@@ -99,14 +163,13 @@ class CleaningPhotoService {
     if (captured == null) return null;
 
     final rawBytes = await File(captured.path).readAsBytes();
-    int minW = maxSidePx;
-    int minH = maxSidePx;
+    int sourceWidth = maxSidePx;
+    int sourceHeight = maxSidePx;
 
     try {
       final decoded = await decodeImageFromList(rawBytes);
-      final bounds = computeResizeBounds(decoded.width, decoded.height);
-      minW = bounds.width;
-      minH = bounds.height;
+      sourceWidth = decoded.width;
+      sourceHeight = decoded.height;
       decoded.dispose();
     } catch (e) {
       debugPrint('CleaningPhotoService decode dimensions warning: $e');
@@ -115,36 +178,63 @@ class CleaningPhotoService {
     final tempDir = await getTemporaryDirectory();
     final fileName = 'cleaning_${generateUuidV4()}.webp';
     final targetPath = '${tempDir.path}${Platform.pathSeparator}$fileName';
+    final candidatePath = '${tempDir.path}${Platform.pathSeparator}tmp_$fileName';
 
-    final compressed = await FlutterImageCompress.compressAndGetFile(
-      captured.path,
-      targetPath,
-      format: CompressFormat.webp,
-      quality: webpQuality,
-      minWidth: minW,
-      minHeight: minH,
-      keepExif: false,
+    int? smallestBytes;
+    final result = await compressToTargetSize(
+      sourceWidth: sourceWidth,
+      sourceHeight: sourceHeight,
+      encode: (width, height, quality) async {
+        final compressed = await FlutterImageCompress.compressAndGetFile(
+          captured.path,
+          candidatePath,
+          format: CompressFormat.webp,
+          quality: quality,
+          minWidth: width,
+          minHeight: height,
+          keepExif: false,
+        );
+        if (compressed == null) return null;
+
+        final candidateFile = File(compressed.path);
+        final bytes = await candidateFile.length();
+
+        if (smallestBytes == null || bytes < smallestBytes!) {
+          smallestBytes = bytes;
+          final targetFile = File(targetPath);
+          if (await targetFile.exists()) {
+            await targetFile.delete();
+          }
+          await candidateFile.rename(targetPath);
+        } else {
+          try {
+            if (await candidateFile.exists()) {
+              await candidateFile.delete();
+            }
+          } catch (_) {}
+        }
+
+        return bytes;
+      },
     );
 
-    if (compressed == null) {
-      throw Exception('Gagal mengompresi foto bukti ke format WebP.');
+    final outFile = File(targetPath);
+    // Bersihkan file kamera mentah & kandidat sementara agar storage perangkat tetap lega.
+    for (final path in [captured.path, candidatePath]) {
+      try {
+        if (path != outFile.path) {
+          final file = File(path);
+          if (await file.exists()) {
+            await file.delete();
+          }
+        }
+      } catch (_) {}
     }
-
-    final outFile = File(compressed.path);
-    final sizeBytes = await outFile.length();
-
-    // Bersihkan file kamera mentah agar storage perangkat tetap lega.
-    try {
-      final rawFile = File(captured.path);
-      if (rawFile.path != outFile.path && await rawFile.exists()) {
-        await rawFile.delete();
-      }
-    } catch (_) {}
 
     return CleaningPhotoResult(
       path: outFile.path,
       fileName: fileName,
-      sizeBytes: sizeBytes,
+      sizeBytes: result.sizeBytes,
       cleaningTaskId: cleaningTaskId,
     );
   }

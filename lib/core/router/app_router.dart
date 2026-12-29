@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:halo_apu_mobile/core/services/session_manager.dart';
@@ -86,17 +85,6 @@ final GoRouter appRouter = GoRouter(
     if (isAuth && state.matchedLocation == '/login') {
       final role = await SafeSecureStorage.read('user_role');
       if (role == 'admin') {
-        final rawUser = await SafeSecureStorage.read('user_data');
-        if (rawUser != null && rawUser.isNotEmpty) {
-          try {
-            final parsed = jsonDecode(rawUser);
-            if (parsed is Map &&
-                parsed['roles'] is List &&
-                (parsed['roles'] as List).contains('ob')) {
-              return '/cleaning/ob';
-            }
-          } catch (_) {}
-        }
         return '/dashboard/admin';
       } else {
         return '/dashboard/user';

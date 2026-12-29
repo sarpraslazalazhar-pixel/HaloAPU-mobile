@@ -21,10 +21,18 @@ sealed class UserProfile with _$UserProfile {
     @Default(<String>[]) List<String> permissions,
   }) = _UserProfile;
 
-  bool get isOb => roles.contains('ob') || role == 'ob';
+  bool get canChecklistCleaning =>
+      permissions.contains('akses-checklist-kebersihan') ||
+      roles.contains('ob') ||
+      role == 'ob';
+
+  bool get isOb => canChecklistCleaning;
 
   bool get isObReport =>
-      roles.contains('ob_report') || role == 'ob_report' || isSuperAdminRole;
+      permissions.contains('akses-kelola-kebersihan') ||
+      roles.contains('ob_report') ||
+      role == 'ob_report' ||
+      isSuperAdminRole;
 
   bool get isSuperAdminRole =>
       roles.contains('superadmin') ||
