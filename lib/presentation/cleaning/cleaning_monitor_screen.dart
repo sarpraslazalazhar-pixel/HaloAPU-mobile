@@ -375,7 +375,9 @@ class _CleaningMonitorScreenState extends ConsumerState<CleaningMonitorScreen> {
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
-                                          'Durasi ${log.formattedDuration} · ${log.photosCount} foto',
+                                          log.photosCount > 0
+                                              ? 'Durasi ${log.formattedDuration} · ${log.photosCount} foto'
+                                              : 'Durasi ${log.formattedDuration}',
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             color: Colors.grey.shade600,

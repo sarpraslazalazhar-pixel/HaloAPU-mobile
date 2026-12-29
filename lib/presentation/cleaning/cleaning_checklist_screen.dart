@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,13 +35,9 @@ class _CleaningChecklistScreenState
 
   final Map<int, bool> _checked = {};
   final Map<int, String> _checkedAt = {};
-  final List<CleaningPhotoResult> _photos = [];
   final TextEditingController _notesController = TextEditingController();
 
-  bool _isCapturingPhoto = false;
   bool _isSubmitting = false;
-
-  int get _maxPhotos => _selectedSchedule?.tasks.length ?? 0;
 
   @override
   void initState() {
@@ -111,35 +106,6 @@ class _CleaningChecklistScreenState
     });
   }
 
-  Future<void> _capturePhoto() async {
-    if (_isCapturingPhoto || _photos.length >= _maxPhotos) return;
-    setState(() => _isCapturingPhoto = true);
-
-    try {
-      final result = await CleaningPhotoService.captureAndCompressWebp();
-      if (result != null && mounted) {
-        setState(() => _photos.add(result));
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: AppTheme.danger,
-            content: Text('Gagal mengambil foto: $e'),
-          ),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isCapturingPhoto = false);
-    }
-  }
-
-  void _removePhoto(int index) {
-    setState(() {
-      _photos.removeAt(index);
-    });
-  }
-
   Future<void> _submit() async {
     final schedule = _selectedSchedule;
     if (schedule == null || _isSubmitting) return;
@@ -159,14 +125,6 @@ class _CleaningChecklistScreenState
       };
     }).toList();
 
-    final photosPayload = _photos
-        .map((p) => (
-              path: p.path,
-              fileName: p.fileName,
-              cleaningTaskId: p.cleaningTaskId,
-            ))
-        .toList();
-
     final isOnline = NetworkStatus.isOnline;
 
     if (!isOnline) {
@@ -176,7 +134,6 @@ class _CleaningChecklistScreenState
         scheduledDate: scheduledDate,
         completedAt: completedAt,
         itemsPayload: itemsPayload,
-        photosPayload: photosPayload,
       );
       return;
     }
@@ -192,7 +149,6 @@ class _CleaningChecklistScreenState
       isOfflineSubmission: false,
       notes: _notesController.text,
       items: itemsPayload,
-      photos: photosPayload,
     );
 
     if (!mounted) return;
@@ -224,7 +180,6 @@ class _CleaningChecklistScreenState
         scheduledDate: scheduledDate,
         completedAt: completedAt,
         itemsPayload: itemsPayload,
-        photosPayload: photosPayload,
         errorMessage: res['message']?.toString(),
       );
       return;
@@ -248,8 +203,6 @@ class _CleaningChecklistScreenState
     required String scheduledDate,
     required String completedAt,
     required List<Map<String, dynamic>> itemsPayload,
-    required List<({String path, String fileName, int? cleaningTaskId})>
-        photosPayload,
     String? errorMessage,
   }) async {
     await PendingCleaningService().enqueue(
@@ -265,7 +218,6 @@ class _CleaningChecklistScreenState
           ? null
           : _notesController.text.trim(),
       items: itemsPayload,
-      photos: photosPayload,
       lastError: errorMessage,
     );
 
@@ -304,7 +256,6 @@ class _CleaningChecklistScreenState
   Widget build(BuildContext context) {
     final area = widget.scanResult.area;
     final schedule = _selectedSchedule;
-    final photoLimitReached = _photos.length >= _maxPhotos;
 
     return Scaffold(
       backgroundColor: AppTheme.lightBg,
@@ -329,8 +280,6 @@ class _CleaningChecklistScreenState
                 _buildHeaderCard(area, schedule),
                 const SizedBox(height: 16),
                 _buildTasksCard(schedule),
-                const SizedBox(height: 16),
-                _buildPhotosCard(photoLimitReached),
                 const SizedBox(height: 16),
                 _buildNotesCard(),
                 const SizedBox(height: 12),
@@ -638,132 +587,6 @@ class _CleaningChecklistScreenState
               ),
             );
           }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPhotosCard(bool limitReached) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.04),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Text(
-                'Foto Bukti (Kamera)',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: (limitReached ? AppTheme.warning : AppTheme.oceanWater)
-                      .withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  '${_photos.length} / $_maxPhotos maks',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.bold,
-                    color: limitReached ? AppTheme.warning : AppTheme.oceanWater,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Opsional (0 foto diperbolehkan). Otomatis dikompresi WebP <= 100 KB langsung dari kamera.',
-            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-          ),
-          const SizedBox(height: 12),
-          if (_photos.isNotEmpty) ...[
-            SizedBox(
-              height: 88,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: _photos.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
-                itemBuilder: (_, index) {
-                  final photo = _photos[index];
-                  return Stack(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: Image.file(
-                          File(photo.path),
-                          width: 88,
-                          height: 88,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      Positioned(
-                        top: 4,
-                        right: 4,
-                        child: GestureDetector(
-                          onTap: () => _removePhoto(index),
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(
-                              color: Colors.black54,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.close_rounded,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-            const SizedBox(height: 12),
-          ],
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              key: const Key('cleaning-camera-button'),
-              onPressed: (limitReached || _isCapturingPhoto)
-                  ? null
-                  : _capturePhoto,
-              icon: _isCapturingPhoto
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.photo_camera_outlined),
-              label: Text(
-                limitReached
-                    ? 'Batas Maksimal Foto Tercapai'
-                    : 'Ambil Foto dari Kamera',
-              ),
-              style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ),
         ],
       ),
     );

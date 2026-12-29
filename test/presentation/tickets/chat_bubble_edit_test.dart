@@ -83,6 +83,61 @@ void main() {
     });
   });
 
+  group('TicketReply.sortChronologically', () {
+    test('orders oldest first and newest last regardless of input order or appended reply', () {
+      final base = DateTime.utc(2026, 12, 29, 8, 0);
+      final oldest = TicketReply(
+        id: 1,
+        action: 'open',
+        note: 'Tiket dibuat',
+        createdAt: base,
+        isFromAdmin: false,
+      );
+      final middle = TicketReply(
+        id: 2,
+        action: 'balasan',
+        note: 'Sedang dicek',
+        createdAt: base.add(const Duration(minutes: 5)),
+        adminId: 9,
+        adminName: 'Admin',
+        isFromAdmin: true,
+      );
+      final tieOlderId = TicketReply(
+        id: 3,
+        action: 'balasan',
+        note: 'Pesan sama detik A',
+        createdAt: base.add(const Duration(minutes: 10)),
+        isFromAdmin: false,
+      );
+      final tieNewerId = TicketReply(
+        id: 4,
+        action: 'balasan',
+        note: 'Pesan sama detik B',
+        createdAt: base.add(const Duration(minutes: 10)),
+        adminId: 9,
+        adminName: 'Admin',
+        isFromAdmin: true,
+      );
+      final justSent = TicketReply(
+        id: 5,
+        action: 'balasan',
+        note: 'Balasan baru saja dikirim',
+        createdAt: base.add(const Duration(minutes: 12)),
+        adminId: 9,
+        adminName: 'Admin',
+        isFromAdmin: true,
+      );
+
+      // Simulates server DESC list with a newly sent local reply appended at the end.
+      final input = [tieNewerId, tieOlderId, middle, oldest, justSent];
+      final sorted = TicketReply.sortChronologically(input);
+
+      expect(sorted.map((r) => r.id).toList(), [1, 2, 3, 4, 5]);
+      // Original list stays unchanged.
+      expect(input.first.id, 4);
+    });
+  });
+
   group('ChatBubble edit indicator and permissions', () {
     final baseTime = DateTime(2026, 11, 25, 9, 15);
 

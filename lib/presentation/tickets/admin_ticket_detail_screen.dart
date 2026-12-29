@@ -62,7 +62,12 @@ class _AdminTicketDetailScreenState
   bool _isSilentRefreshing = false;
   int _detailEpoch = 0;
   bool _pendingForcedRefresh = false;
+  final GlobalKey<NestedScrollViewState> _nestedScrollKey =
+      GlobalKey<NestedScrollViewState>();
   final GlobalKey _chatBottomKey = GlobalKey();
+  bool _hasInitialChatScroll = false;
+  bool _pendingInitialChatScroll = false;
+  int? _lastLatestLogId;
   final FocusNode _chatFocusNode = FocusNode();
   final TextEditingController _messageController = TextEditingController();
   final List<XFile> _replyAttachments = [];
@@ -103,7 +108,7 @@ class _AdminTicketDetailScreenState
 
     _chatFocusNode.addListener(() {
       if (_chatFocusNode.hasFocus) {
-        _scrollToBottom();
+        _scrollToBottom(collapseWhenShort: true);
       }
     });
 
@@ -186,6 +191,9 @@ class _AdminTicketDetailScreenState
   }
 
   void _applyDetailData(Map<String, dynamic> data) {
+    final prevLatestId = _lastLatestLogId;
+    final wasNearBottom = _isChatNearBottom();
+
     _detailEpoch++;
     void apply() {
       try {
@@ -230,6 +238,12 @@ class _AdminTicketDetailScreenState
     } else {
       apply();
     }
+
+    _handleChatLogsUpdated(
+      _ticket.logs ?? const <TicketReply>[],
+      prevLatestId: prevLatestId,
+      wasNearBottom: wasNearBottom,
+    );
   }
 
   Future<void> _loadTicketDetail() async {
@@ -274,6 +288,7 @@ class _AdminTicketDetailScreenState
       // Spinner tidak boleh menggantung saat request gagal/exception.
       if (mounted) {
         setState(() => _isLoadingDetail = false);
+        _flushPendingInitialChatScroll();
       } else {
         _isLoadingDetail = false;
       }
@@ -289,12 +304,94 @@ class _AdminTicketDetailScreenState
     super.dispose();
   }
 
-  void _scrollToBottom() {
+  bool _isChatNearBottom() {
+    final inner = _nestedScrollKey.currentState?.innerController;
+    if (inner == null || !inner.hasClients) return true;
+    final pos = inner.position;
+    return (pos.maxScrollExtent - pos.pixels) <= 160;
+  }
+
+  void _handleChatLogsUpdated(
+    List<TicketReply> rawLogs, {
+    required int? prevLatestId,
+    required bool wasNearBottom,
+  }) {
+    final ordered = TicketReply.sortChronologically(rawLogs);
+    final nextLatestId = ordered.isNotEmpty ? ordered.last.id : null;
+    _lastLatestLogId = nextLatestId;
+
+    if (ordered.isEmpty) return;
+
+    if (!_hasInitialChatScroll) {
+      _pendingInitialChatScroll = true;
+      _flushPendingInitialChatScroll();
+      return;
+    }
+
+    if (nextLatestId != null && nextLatestId != prevLatestId && wasNearBottom) {
+      _scrollToBottom();
+    }
+  }
+
+  void _flushPendingInitialChatScroll() {
+    if (!_pendingInitialChatScroll || _isLoadingDetail || !mounted) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_chatBottomKey.currentContext != null) {
+      if (!_pendingInitialChatScroll || _isLoadingDetail || !mounted) return;
+      if (_tabController.index != 0) return;
+      _pendingInitialChatScroll = false;
+      _hasInitialChatScroll = true;
+      _scrollToBottom(jump: true, remainingSettles: 2);
+    });
+  }
+
+  void _scrollToBottom({
+    bool jump = false,
+    bool collapseWhenShort = false,
+    int remainingSettles = 0,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _tabController.index != 0) return;
+
+      final nestedState = _nestedScrollKey.currentState;
+      final inner = nestedState?.innerController;
+      final outer = nestedState?.outerController;
+
+      if (inner != null && inner.hasClients) {
+        final innerMax = inner.position.maxScrollExtent;
+        if (innerMax > 0) {
+          if (outer != null && outer.hasClients) {
+            final outerMax = outer.position.maxScrollExtent;
+            if (outerMax > 0 && outer.offset < outerMax) {
+              outer.jumpTo(outerMax);
+            }
+          }
+
+          final target = inner.position.maxScrollExtent;
+          if (jump) {
+            inner.jumpTo(target);
+          } else {
+            inner.animateTo(
+              target,
+              duration: const Duration(milliseconds: 260),
+              curve: Curves.easeOut,
+            );
+          }
+
+          if (jump && remainingSettles > 0) {
+            _scrollToBottom(
+              jump: true,
+              collapseWhenShort: collapseWhenShort,
+              remainingSettles: remainingSettles - 1,
+            );
+          }
+          return;
+        }
+      }
+
+      if (collapseWhenShort && _chatBottomKey.currentContext != null) {
         Scrollable.ensureVisible(
           _chatBottomKey.currentContext!,
-          duration: const Duration(milliseconds: 300),
+          duration: jump ? Duration.zero : const Duration(milliseconds: 260),
           curve: Curves.easeOut,
         );
       }
@@ -327,15 +424,19 @@ class _AdminTicketDetailScreenState
     if (result['success']) {
       _detailEpoch++;
       final reply = TicketReply.fromJson(result['data']);
+      final nextLogs = TicketReply.sortChronologically([...?_ticket.logs, reply]);
+      _hasInitialChatScroll = true;
+      _pendingInitialChatScroll = false;
+      _lastLatestLogId = nextLogs.isNotEmpty ? nextLogs.last.id : null;
       _applyTicket(
         _ticket.copyWith(
-          logs: [...?_ticket.logs, reply],
+          logs: nextLogs,
         ),
       );
       _messageController.clear();
       _replyAttachments.clear();
       _chatFocusNode.unfocus();
-      _scrollToBottom();
+      _scrollToBottom(collapseWhenShort: true);
     } else {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result['message'])));
@@ -1855,6 +1956,7 @@ class _AdminTicketDetailScreenState
             child: _isLoadingDetail
                 ? const Center(child: CircularProgressIndicator())
                 : NestedScrollView(
+              key: _nestedScrollKey,
               floatHeaderSlivers: true,
         headerSliverBuilder: (context, innerBoxIsScrolled) {
           return [
@@ -2487,7 +2589,7 @@ class _AdminTicketDetailScreenState
       );
     }
 
-    final reversedLogs = logs.reversed.toList();
+    final orderedLogs = TicketReply.sortChronologically(logs);
     final List<Widget> items = [];
     DateTime? lastDate;
 
@@ -2495,8 +2597,8 @@ class _AdminTicketDetailScreenState
         _ticket.status == TicketStatus.rejected ||
         _ticket.status == TicketStatus.cancelled;
 
-    for (int i = 0; i < reversedLogs.length; i++) {
-      final reply = reversedLogs[i];
+    for (int i = 0; i < orderedLogs.length; i++) {
+      final reply = orderedLogs[i];
       final localDate = reply.createdAt.toLocal();
       final replyDate = DateTime(localDate.year, localDate.month, localDate.day);
 

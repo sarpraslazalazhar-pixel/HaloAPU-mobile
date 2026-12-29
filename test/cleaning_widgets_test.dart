@@ -49,7 +49,7 @@ void main() {
     expect(find.text('Ambil Foto dari Kamera'), findsNothing);
   });
 
-  testWidgets('CleaningChecklistScreen allows 0 photos and shows max quota',
+  testWidgets('CleaningChecklistScreen is checklist-only without photo upload',
       (tester) async {
     const scanResult = CleaningScanResult(
       mode: 'checklist',
@@ -84,14 +84,9 @@ void main() {
 
     expect(find.text('Menyapu'), findsOneWidget);
     expect(find.text('Mengepel'), findsOneWidget);
-    expect(find.text('0 / 2 maks'), findsOneWidget);
-    expect(find.text('Ambil Foto dari Kamera'), findsOneWidget);
+    expect(find.text('Foto Bukti (Kamera)'), findsNothing);
+    expect(find.text('Ambil Foto dari Kamera'), findsNothing);
+    expect(find.byKey(const Key('cleaning-camera-button')), findsNothing);
     expect(find.text('Selesai & Kirim'), findsOneWidget);
-
-    // Pastikan tombol kamera aktif (bisa dipakai) saat 0 foto.
-    final cameraBtn = tester.widget<OutlinedButton>(
-      find.byKey(const Key('cleaning-camera-button')),
-    );
-    expect(cameraBtn.onPressed, isNotNull);
   });
 }

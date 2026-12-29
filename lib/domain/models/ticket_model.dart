@@ -218,6 +218,17 @@ sealed class TicketReply with _$TicketReply {
     List<Map<String, dynamic>>? attachments,
   }) = _TicketReply;
 
+  /// Urutkan riwayat/chat secara kronologis (terlama di atas, terbaru di bawah seperti WhatsApp).
+  static List<TicketReply> sortChronologically(List<TicketReply> replies) {
+    final sorted = List<TicketReply>.from(replies);
+    sorted.sort((a, b) {
+      final byTime = a.createdAt.toUtc().compareTo(b.createdAt.toUtc());
+      if (byTime != 0) return byTime;
+      return a.id.compareTo(b.id);
+    });
+    return sorted;
+  }
+
   factory TicketReply.fromJson(Map<String, dynamic> json) {
     final map = Map<String, dynamic>.from(json);
     map['id'] = map['id'] is int ? map['id'] : (int.tryParse(map['id']?.toString() ?? '0') ?? 0);
